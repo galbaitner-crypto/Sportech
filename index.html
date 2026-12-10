@@ -84,6 +84,13 @@ h1{font-weight:900;font-size:clamp(32px,6vw,48px);line-height:1.05;letter-spacin
 .seg button{min-height:40px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--inv);border-color:var(--ink)}
 .cl{display:grid;gap:4px;margin:4px 0 8px}
+.parts{display:grid;gap:10px;margin:4px 0 8px}
+.part{background:var(--card);border-radius:10px;padding:10px 12px;display:grid;gap:6px}
+.part b{font-size:15px}
+.part textarea{font-size:15px;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);min-height:60px;width:100%;resize:vertical}
+.part .ro{min-height:0;background:var(--bg)}
+.who{display:flex;flex-wrap:wrap;gap:4px}.who span{border:1.5px solid var(--line);border-radius:999px;padding:0 8px;font-size:12px;color:var(--ink)}.who span.ok{background:var(--ink);color:var(--inv);border-color:var(--ink)}
+.hint{font-size:13px;color:var(--mut)}
 .cli{display:flex;align-items:center;gap:8px;min-height:40px}
 .cli input[type=checkbox]{width:22px;height:22px;accent-color:var(--ink);flex:none}
 .cli span{flex:1;overflow-wrap:anywhere}
@@ -127,8 +134,9 @@ h1{font-weight:900;font-size:clamp(32px,6vw,48px);line-height:1.05;letter-spacin
   <form class="sheet" id="form" autocomplete="off">
     <h3 id="fh">משימה חדשה</h3>
     <div class="f"><label for="ft">משימה</label><input id="ft" required maxlength="200"></div>
-    <div class="f" id="fwho"><label for="fa">למי</label><select id="fa"></select></div>
-    <div class="f"><span class="lbl">שלב</span><div class="seg" id="fs"></div></div>
+    <div class="f" id="fwho"><span class="lbl">למי (אפשר לבחור כמה אנשים)</span><div class="seg" id="fa"></div></div>
+    <div class="f" id="fsw"><span class="lbl">שלב</span><div class="seg" id="fs"></div></div>
+    <div class="f" id="fpw"><span class="lbl">החלק של כל אחד – שלב ודיווח</span><div class="parts" id="fparts"></div></div>
     <div class="row2">
       <div class="f"><span class="lbl">עדיפות</span><div class="seg" id="fp"></div></div>
       <div class="f"><label for="fd">תאריך יעד</label><input id="fd" type="date"></div>
@@ -168,12 +176,17 @@ let code="",S=null,sel=null,view="tasks",q="",wk=sunday(new Date());
 let editing=null,form={},toastFn=null,toastT=0,busy=0;
 
 const isMgr=()=>S&&S.me.role==="manager";
-const NAME=s=>(S.team.find(x=>x.slug===s)||{}).name||s;
-const isLate=t=>t.status!=="done"&&t.due&&t.due<today();
+const NAME=s=>(S.names&&S.names[s])||(S.team.find(x=>x.slug===s)||{}).name||s;
+const PPL=t=>(t.people&&t.people.length?t.people:[t.emp]);
+const shared=t=>PPL(t).length>1;
+const stFor=(t,s)=>shared(t)?((t.parts||{})[s]||{}).s||"todo":(t.status||"todo");
+const doneAtFor=(t,s)=>shared(t)?((t.parts||{})[s]||{}).at||0:(t.done_at||0);
+const isLate=(t,s)=>(s?stFor(t,s):t.status)!=="done"&&t.due&&t.due<today();
 const sorter=(a,b)=>(a.prio==="high"?0:1)-(b.prio==="high"?0:1)||(a.due||"9999").localeCompare(b.due||"9999")||(a.created||0)-(b.created||0);
-const listOf=slug=>S.tasks.filter(t=>t.emp===slug);
+const listOf=slug=>S.tasks.filter(t=>t.emp===slug||PPL(t).includes(slug));
 const inWeek=(ms,start)=>ms>=start.getTime()&&ms<addDays(start,7).getTime();
 const whoName=w=>w==="e"?NAME(sel):w==="c"?"Claude":"גל";
+const whoLog=l=>l.u?NAME(l.u):whoName(l.w);
 const newId=()=>"t"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
 function setState(m){$("#state").textContent=m}
@@ -187,35 +200,36 @@ async function refresh(){if(!code||busy)return;try{S=await call("api_load",code)
 
 function tiles(){
   const ws=sunday(new Date());
-  $("#tiles").innerHTML=S.team.map(({slug:s,name})=>{
-    const L=listOf(s),open=L.filter(t=>t.status!=="done");
-    const doneW=L.filter(t=>t.status==="done"&&t.done_at&&inWeek(t.done_at,ws)).length,late=open.filter(isLate).length;
-    return `<button class="tile" type="button" data-s="${esc(s)}" aria-pressed="${s===sel}"><h2>${esc(name)}</h2>
+  $("#tiles").innerHTML=S.team.map(({slug,name})=>{const s=slug;
+    const L=listOf(s),open=L.filter(t=>stFor(t,s)!=="done");
+    const doneW=L.filter(t=>stFor(t,s)==="done"&&doneAtFor(t,s)&&inWeek(doneAtFor(t,s),ws)).length,late=open.filter(t=>isLate(t,s)).length;
+    return `<button class="tile" type="button" data-s="${esc(s)}" aria-pressed="${s===sel}"><h2>${esc(name)}${S.me&&slug===S.me.slug?" <small>(אני)</small>":""}</h2>
       <div class="nums"><div><b>${open.length}</b><span>פתוחות</span></div><div class="${late?"hot":""}"><b>${late}</b><span>באיחור</span></div><div><b>${doneW}</b><span>בוצעו השבוע</span></div></div></button>`;
   }).join("");
 }
 function card(t){
-  const late=isLate(t),cl=t.checklist||[],last=(t.log||[]).slice(-1)[0];
+  const st=stFor(t,sel),late=isLate(t,sel),cl=t.checklist||[],last=(t.log||[]).slice(-1)[0];
+  const ppl=shared(t)?`<div class="who">${PPL(t).map(p=>`<span class="${stFor(t,p)==="done"?"ok":""}">${stFor(t,p)==="done"?"✓ ":stFor(t,p)==="doing"?"… ":""}${esc(NAME(p))}</span>`).join("")}</div>`:"";
   const meta=[t.due?`<span class="${late?"late":""}">${late?"באיחור · ":"עד "}${fmt(t.due)}</span>`:"",
     cl.length?`<span>צ'קליסט ${cl.filter(c=>c.d).length}/${cl.length}</span>`:"",
     t.by==="e"&&isMgr()?`<span>הוסיף/ה לעצמו/ה</span>`:"",
-    t.prio==="high"&&t.status!=="done"?`<span class="flag">דחוף</span>`:""].join("");
-  return `<article class="card${t.status==="done"?" done":""}${t.prio==="high"&&t.status!=="done"?" urgent":""}" data-id="${esc(t.id)}" tabindex="0">
-    <button class="chk" type="button" data-act="toggle" aria-label="${t.status==="done"?"החזרה לפתוחות":"סימון כבוצע"}"><i></i></button>
-    <div><div class="t">${esc(t.title)}</div>${meta?`<div class="meta">${meta}</div>`:""}${last&&t.status!=="done"?`<div class="last">${esc(whoName(last.w))}: ${esc(last.t)}</div>`:""}</div></article>`;
+    t.prio==="high"&&st!=="done"?`<span class="flag">דחוף</span>`:""].join("");
+  return `<article class="card${st==="done"?" done":""}${t.prio==="high"&&st!=="done"?" urgent":""}" data-id="${esc(t.id)}" tabindex="0">
+    <button class="chk" type="button" data-act="toggle" aria-label="${st==="done"?"החזרה לפתוחות":"סימון כבוצע"}"><i></i></button>
+    <div><div class="t">${esc(t.title)}</div>${meta?`<div class="meta">${meta}</div>`:""}${ppl}${last&&st!=="done"?`<div class="last">${esc(whoLog(last))}: ${esc(last.t)}</div>`:""}</div></article>`;
 }
 const tabsHtml=()=>`<div class="tabs" role="tablist"><button class="tab" role="tab" data-v="tasks" aria-selected="${view==="tasks"}">משימות</button><button class="tab" role="tab" data-v="week" aria-selected="${view==="week"}">פגישה שבועית</button></div>`;
 function renderTasks(){
   const n=q.trim().toLowerCase(),L=listOf(sel).filter(t=>!n||[t.title,t.notes].join(" ").toLowerCase().includes(n)).sort(sorter);
-  const done=L.filter(t=>t.status==="done").sort((a,b)=>(b.done_at||0)-(a.done_at||0)).slice(0,15);
-  const lanes=ST.map(([k,l])=>{const it=k==="done"?done:L.filter(t=>(t.status||"todo")===k);
+  const done=L.filter(t=>stFor(t,sel)==="done").sort((a,b)=>doneAtFor(b,sel)-doneAtFor(a,sel)).slice(0,15);
+  const lanes=ST.map(([k,l])=>{const it=k==="done"?done:L.filter(t=>stFor(t,sel)===k);
     return `<section class="lane" data-s="${k}"><h3>${l}<span>${it.length}</span></h3><div class="list">${it.length?it.map(card).join(""):`<div class="empty">${n?"אין תוצאות":"אין כאן משימות"}</div>`}</div></section>`}).join("");
   return `<div class="tools"><input class="search" id="q" type="search" placeholder="חיפוש משימה" aria-label="חיפוש" value="${esc(q)}"><button class="btn pri" id="add" type="button">+ משימה ${isMgr()?"ל"+esc(NAME(sel)):"חדשה"}</button></div><div class="lanes">${lanes}</div>`;
 }
 function renderWeek(){
   const key=ymd(wk),end=addDays(wk,6),L=listOf(sel),w=S.weeks.find(x=>x.emp===sel&&x.week===key)||{};
-  const doneW=L.filter(t=>t.status==="done"&&t.done_at&&inWeek(t.done_at,wk)),open=L.filter(t=>t.status!=="done").sort(sorter);
-  const li=a=>a.length?`<ul>${a.map(t=>`<li>${esc(t.title)}${isLate(t)?` <span class="flag">באיחור</span>`:""}</li>`).join("")}</ul>`:`<div class="ro none">אין</div>`;
+  const doneW=L.filter(t=>stFor(t,sel)==="done"&&doneAtFor(t,sel)&&inWeek(doneAtFor(t,sel),wk)),open=L.filter(t=>stFor(t,sel)!=="done").sort(sorter);
+  const li=a=>a.length?`<ul>${a.map(t=>`<li>${esc(t.title)}${isLate(t,sel)?` <span class="flag">באיחור</span>`:""}</li>`).join("")}</ul>`:`<div class="ro none">אין</div>`;
   const fld=(k,label,mine)=>mine?`<div class="f"><label for="w_${k}">${label}</label><textarea id="w_${k}" maxlength="3000">${esc(w[k]||"")}</textarea></div>`
     :`<div class="f"><span class="lbl">${label}</span><div class="ro${w[k]?"":" none"}">${w[k]?esc(w[k]):"עוד לא מולא"}</div></div>`;
   const emp=!isMgr();
@@ -227,7 +241,7 @@ function renderWeek(){
 }
 function render(){
   if(!S)return;
-  if(!sel||!S.team.some(x=>x.slug===sel))sel=S.team[0]&&S.team[0].slug;
+  if(!sel||!S.team.some(x=>x.slug===sel))sel=(S.team.find(x=>x.slug===S.me.slug)||S.team[0]||{}).slug;
   $("#h1").textContent=isMgr()?"משימות הצוות":"המשימות שלי";
   $("#sub").innerHTML=isMgr()?`שלום ${esc(S.me.name)}. לחיצה על שם מציגה את המשימות שלו/ה. <button class="btn sm" id="out" type="button">יציאה</button>`
     :`${esc(S.me.name)}, לחיצה על העיגול מסמנת בוצע, לחיצה על משימה פותחת אותה. <button class="btn sm" id="out" type="button">יציאה</button>`;
@@ -251,15 +265,32 @@ async function enter(c){
 function seg(el,opts,val,key){el.innerHTML=opts.map(([k,l])=>`<button type="button" data-k="${k}" aria-pressed="${k===val}">${l}</button>`).join("");
   el.onclick=e=>{const b=e.target.closest("button");if(!b)return;form[key]=b.dataset.k;el.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))}}
 function drawCl(){$("#fcl").innerHTML=form.cl.map((c,i)=>`<div class="cli${c.d?" d":""}"><input type="checkbox" data-i="${i}"${c.d?" checked":""} aria-label="סימון"><span>${esc(c.t)}</span><button class="x" type="button" data-rm="${i}" aria-label="הסרה">×</button></div>`).join("")}
+function drawWho(){
+  const el=$("#fa");el.innerHTML=S.team.map(({slug,name})=>`<button type="button" data-k="${esc(slug)}" aria-pressed="${form.people.includes(slug)}">${esc(name)}</button>`).join("");
+  el.onclick=e=>{const b=e.target.closest("button");if(!b)return;const k=b.dataset.k,i=form.people.indexOf(k);
+    if(i>=0){if(form.people.length>1)form.people.splice(i,1)}else form.people.push(k);drawWho()};
+  drawParts();
+}
+function drawParts(){
+  const multi=form.people.length>1;$("#fsw").style.display=multi?"none":"";$("#fpw").style.display=multi?"":"none";
+  if(!multi){$("#fparts").innerHTML="";return}
+  $("#fparts").innerHTML=form.people.map(p=>{const pt=form.parts[p]||(form.parts[p]={s:"todo",r:""}),mine=isMgr()||p===S.me.slug;
+    return `<div class="part" data-p="${esc(p)}"><b>${esc(NAME(p))}</b>${mine?`<div class="seg">${ST.map(([k,l])=>`<button type="button" data-ps="${k}" aria-pressed="${k===(pt.s||"todo")}">${l}</button>`).join("")}</div>
+      <textarea data-pr maxlength="2000" placeholder="הדיווח על החלק של ${esc(NAME(p))}">${esc(pt.r||"")}</textarea>`
+      :`<div class="hint">${(ST.find(x=>x[0]===(pt.s||"todo"))||ST[0])[1]}</div><div class="ro${pt.r?"":" none"}">${pt.r?esc(pt.r):"עוד אין דיווח"}</div>`}</div>`}).join("");
+}
+$("#fparts").addEventListener("click",e=>{const b=e.target.closest("[data-ps]");if(!b)return;const p=b.closest(".part").dataset.p;form.parts[p].s=b.dataset.ps;drawParts()});
+$("#fparts").addEventListener("input",e=>{if(!e.target.matches("[data-pr]"))return;const p=e.target.closest(".part").dataset.p;form.parts[p].r=e.target.value});
 function openSheet(t){
-  editing=t||null;form={status:t?.status||"todo",prio:t?.prio||"normal",cl:(t?.checklist||[]).map(c=>({...c}))};
+  editing=t||null;form={status:t?.status||"todo",prio:t?.prio||"normal",cl:(t?.checklist||[]).map(c=>({...c})),
+    people:t?[...PPL(t)]:[sel],parts:JSON.parse(JSON.stringify(t?.parts||{}))};
   $("#fh").textContent=t?"עריכת משימה":"משימה חדשה";
   $("#ft").value=t?.title||"";$("#fd").value=t?.due||"";$("#fn").value=t?.notes||"";$("#fup").value="";$("#fcli").value="";
-  $("#fwho").style.display=isMgr()&&!t?"":"none";
-  $("#fa").innerHTML=S.team.map(({slug,name})=>`<option value="${esc(slug)}"${slug===sel?" selected":""}>${esc(name)}</option>`).join("");
+  $("#fwho").style.display=isMgr()?"":"none";drawWho();
+  const ro=!isMgr()&&t&&shared(t);["#ft","#fd","#fn"].forEach(k=>$(k).readOnly=!!ro);$("#fp").style.pointerEvents=ro?"none":"";
   seg($("#fs"),ST,form.status,"status");seg($("#fp"),PR,form.prio,"prio");drawCl();
-  $("#flog").innerHTML=(t?.log||[]).map(l=>`<div><small>${esc(whoName(l.w))} · ${when(l.at)}</small>${esc(l.t)}</div>`).join("");
-  const d=$("#del");d.style.visibility=t&&(isMgr()||t.by==="e")?"visible":"hidden";d.classList.remove("sure");d.textContent="מחיקה";
+  $("#flog").innerHTML=(t?.log||[]).map(l=>`<div><small>${esc(whoLog(l))} · ${when(l.at)}</small>${esc(l.t)}</div>`).join("");
+  const d=$("#del");d.style.visibility=t&&(isMgr()||(t.by==="e"&&!shared(t)))?"visible":"hidden";d.classList.remove("sure");d.textContent="מחיקה";
   $("#veil").classList.add("on");setTimeout(()=>$("#ft").focus(),30);
 }
 const closeSheet=()=>{$("#veil").classList.remove("on");editing=null};
@@ -271,11 +302,13 @@ $("#fcli").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault()
 $("#fup").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("#form").requestSubmit()}});
 $("#form").addEventListener("submit",e=>{
   e.preventDefault();const title=$("#ft").value.trim();if(!title)return;
-  const up=$("#fup").value.trim(),base=editing||{id:newId(),emp:isMgr()?$("#fa").value:S.me.slug,log:[],created:Date.now()};
-  const t={...base,title,status:form.status,prio:form.prio,due:$("#fd").value||"",notes:$("#fn").value.trim(),checklist:form.cl,
-    log:up?[...(base.log||[]),{t:up}]:(base.log||[])};
+  const up=$("#fup").value.trim(),ppl=isMgr()?form.people:(editing?PPL(editing):[S.me.slug]);
+  const base=editing||{id:newId(),emp:ppl[0],log:[],created:Date.now()};
+  const parts={};ppl.forEach(p=>parts[p]=form.parts[p]||{s:"todo",r:""});
+  const t={...base,emp:ppl.includes(base.emp)?base.emp:ppl[0],people:ppl,parts,title,status:form.status,prio:form.prio,due:$("#fd").value||"",notes:$("#fn").value.trim(),checklist:form.cl,
+    log:up?[...(base.log||[]),{t:up,u:S.me.slug}]:(base.log||[])};
   const isNew=!editing;closeSheet();
-  if(t.emp!==sel){sel=t.emp}
+  if(!ppl.includes(sel)){sel=t.emp}
   const i=S.tasks.findIndex(x=>x.id===t.id);if(i>=0)S.tasks[i]={...S.tasks[i],...t};else S.tasks.push({...t,by:isMgr()?"m":"e"});render();
   send("api_saveTask",[t],isNew?"המשימה נוספה":"נשמר");
 });
@@ -298,7 +331,11 @@ $("#main").addEventListener("click",e=>{
   if(e.target.closest("#wsave")){const f={};["did","stuck","next","mgr"].forEach(k=>{const el=$("#w_"+k);if(el)f[k]=el.value.trim()});send("api_saveWeek",[sel,ymd(wk),f],"הדיווח נשמר");return}
   const c=e.target.closest(".card");if(!c)return;
   const t=S.tasks.find(x=>x.id===c.dataset.id);if(!t)return;
-  if(e.target.closest("[data-act=toggle]")){const d=t.status!=="done",n={...t,status:d?"done":"todo"};
+  if(e.target.closest("[data-act=toggle]")){
+    if(shared(t)){const who=isMgr()?sel:S.me.slug,d=stFor(t,who)!=="done",parts=JSON.parse(JSON.stringify(t.parts||{}));
+      parts[who]={...(parts[who]||{r:""}),s:d?"done":"todo",at:Date.now()};const n={...t,parts};t.parts=parts;render();
+      send("api_saveTask",[n],d?"החלק של "+NAME(who)+" סומן כבוצע":"הוחזר לפתוחות");return}
+    const d=t.status!=="done",n={...t,status:d?"done":"todo"};
     Object.assign(t,{status:n.status,done_at:d?Date.now():0});render();send("api_saveTask",[n],d?"סומן כבוצע":"הוחזר לפתוחות");return}
   openSheet(t);
 });
