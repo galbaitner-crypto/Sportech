@@ -180,6 +180,10 @@ const STN=Object.fromEntries(ST);
 const PR=[["normal","רגיל"],["high","דחוף"]];
 const DAYS=["א'","ב'","ג'","ד'","ה'","ו'","ש'"];
 const STALE_DAYS=5;
+const CRM_BASE="https://sport-tech.co.il/crm-go";
+let crmEdit=false;
+const crmUrl=id=>me&&me.crmk?CRM_BASE+"?k="+encodeURIComponent(me.crmk)+"&call=1&id="+encodeURIComponent(id):"";
+const keyFrom=v=>{v=String(v||"").trim();try{const u=new URL(v);return u.searchParams.get("k")||""}catch(e){return /^[A-Za-z0-9_-]{8,60}$/.test(v)?v:""}};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad=n=>String(n).padStart(2,"0");
@@ -226,7 +230,7 @@ function dueLabel(t,s){
 }
 function setState(m){$("#state").textContent=m}
 function toast(msg,fn,label){$("#tm").textContent=msg;toastFn=fn||null;const b=$("#tact");b.style.display=fn?"":"none";b.textContent=label||"ביטול";$("#toast").classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>$("#toast").classList.remove("on"),fn?8000:4000)}
-const ERR={NO_LEAD:"לא מצאתי את הליד במערכת הלידים. בדקו את המזהה (L-1234)",NO_ACCESS:"אין הרשאה לפעולה הזאת",STALE:"מישהו עדכן את המשימה בינתיים. רעננתי – בדקו ונסו שוב",BUSY:"השרת עמוס, נסו שוב בעוד רגע",NO_TITLE:"צריך לכתוב שם למשימה",NOT_FOUND:"המשימה לא נמצאה (אולי נמחקה)",BAD_CODE:"הקוד לא מוכר"};
+const ERR={BAD_LINK:"הקישור לא תקין. העתיקו את הקישור המלא לטופס הלידים",NO_LEAD:"לא מצאתי את הליד במערכת הלידים. בדקו את המזהה (L-1234)",NO_ACCESS:"אין הרשאה לפעולה הזאת",STALE:"מישהו עדכן את המשימה בינתיים. רעננתי – בדקו ונסו שוב",BUSY:"השרת עמוס, נסו שוב בעוד רגע",NO_TITLE:"צריך לכתוב שם למשימה",NOT_FOUND:"המשימה לא נמצאה (אולי נמחקה)",BAD_CODE:"הקוד לא מוכר"};
 async function send(fn,args,ok,undo){
   busy++;sub();
   try{S=await call(fn,code,...args);lastLoad=Date.now();me=S.me;busy--;render();if(ok)toast(ok,undo);return true}
@@ -368,7 +372,7 @@ function render(){
 
 /* ---------- חלון משימה ---------- */
 function task(){return S.tasks.find(x=>x.id===openId)}
-function openTask(id){openId=id;mode="view";form=null;$("#veil").classList.add("on");drawSheet();setTimeout(()=>{const b=$("#shClose");b&&b.focus()},30)}
+function openTask(id){openId=id;mode="view";crmEdit=false;form=null;$("#veil").classList.add("on");drawSheet();setTimeout(()=>{const b=$("#shClose");b&&b.focus()},30)}
 function closeSheet(){$("#veil").classList.remove("on");openId=null;form=null;lf=null;mode="view";if(pendingRefresh)reload()}
 function drawSheet(){
   if(mode==="edit")return drawForm();
@@ -383,6 +387,8 @@ function drawSheet(){
       <div><b>${esc(L.name)}</b>${L.city?" · "+esc(L.city):""}${L.contact?`<br><small>איש קשר: ${esc(L.contact)}</small>`:""}</div>
       ${(L.phones||[]).length?`<div class="row">${L.phones.map((p,i)=>`<a class="callbtn${i?"":" pri"}" href="tel:${esc(p)}">📞 ${esc(p)}</a>`).join("")}<a class="callbtn" href="${esc(wa(L.phones[0]))}" target="_blank" rel="noopener">💬 וואטסאפ</a></div>`:`<div class="empty" style="padding:8px">אין מספר טלפון בליד</div>`}
       ${L.products?`<small>מוצרים רלוונטיים: ${esc(L.products)}</small>`:""}${L.next?`<small>${L.hot?"🔥 ":""}פעולה הבאה במערכת: ${esc(L.next)}</small>`:""}${L.status?`<small>סטטוס במערכת הלידים: ${esc(L.status)}</small>`:""}
+      <div class="row">${crmUrl(L.id)?`<a class="callbtn" href="${esc(crmUrl(L.id))}" target="_blank" rel="noopener">📝 פתח בטופס הלידים</a><button class="btn sm" type="button" data-a="crmset" style="border-color:var(--line)">החלפת קישור</button>`:`<button class="callbtn" type="button" data-a="crmset">📝 פתח בטופס הלידים</button>`}</div>
+      ${crmEdit?`<div class="f" style="margin:0"><label for="crml">הדביקו כאן פעם אחת את הקישור האישי שלכם לטופס הלידים (הקישור שאיתו אתם נכנסים לטופס). הוא נשמר רק לכם.</label><input id="crml" class="inp" placeholder="https://sport-tech.co.il/crm-go?k=…" autocapitalize="off" autocorrect="off" spellcheck="false"><div class="row"><button class="btn sm pri" type="button" data-a="crmsave">שמירה</button>${me.crmk?`<button class="btn sm" type="button" data-a="crmdel">מחיקת הקישור</button>`:""}<button class="btn sm" type="button" data-a="crmcancel">ביטול</button></div></div>`:""}
       <small>אחרי השיחה: מעדכנים את התוצאה בטופס הלידים, ומסמנים כאן בוצע.</small></div></div>`}
   if(iam)h+=`<div class="blk"><span class="lbl">${shared?"הסטטוס שלי":"סטטוס"}</span><div class="seg" role="group" aria-label="סטטוס">${ST.map(([k,l])=>`<button type="button" data-a="st" data-k="${k}" aria-pressed="${my.s===k}">${l}</button>`).join("")}</div>
     ${shared?`<div class="f" style="margin-top:10px"><label for="myr">הדיווח שלי על החלק שלי</label><textarea id="myr" maxlength="2000" placeholder="מה עשיתי, מה נשאר">${esc(my.r||"")}</textarea><div><button class="btn sm" type="button" data-a="myr">שמירת הדיווח</button></div></div>`:""}</div>`;
@@ -469,6 +475,11 @@ $("#sheet").addEventListener("click",async e=>{
       if(ok){if(isNew){closeSheet()}else{mode="view";form=null;openId=nt.id;drawSheet()}}
       return}
     return}
+  if(a==="crmset"){crmEdit=true;drawSheet();setTimeout(()=>$("#crml")&&$("#crml").focus(),30);return}
+  if(a==="crmcancel"){crmEdit=false;drawSheet();return}
+  if(a==="crmdel"){crmEdit=false;await send("api_setCrmKey",[""],"הקישור נמחק");return}
+  if(a==="crmsave"){const k=keyFrom($("#crml").value);if(!k){toast("זה לא נראה כמו הקישור האישי לטופס הלידים (צריך להופיע בו k=)");return}
+    crmEdit=false;await send("api_setCrmKey",[k],"נשמר. מעכשיו הכפתור פותח את הליד ישר בטופס");return}
   if(!t)return;
   if(a==="st"){const k=b.dataset.k;if(partOf(t,me.slug).s===k)return;const prev=partOf(t,me.slug).s;
     await patch([{op:"part",s:k}],k==="done"?"סומן כבוצע":"הסטטוס עודכן");return}
