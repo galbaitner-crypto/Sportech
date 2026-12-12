@@ -143,6 +143,16 @@ textarea{min-height:76px;resize:vertical}
 .toast.on{display:flex}
 .toast button{background:none;border:1.5px solid var(--inv);color:var(--inv);border-radius:8px;min-height:40px;padding:0 12px;font-weight:700;cursor:pointer}
 .back{margin-top:14px}
+.callbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 14px;border-radius:10px;font-weight:800;text-decoration:none;border:1.5px solid var(--ink);color:var(--ink);background:var(--bg);white-space:nowrap}
+.callbtn.pri{background:var(--green);border-color:var(--green);color:#fff}
+.card .qcall{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--green);color:#fff;text-decoration:none;font-size:20px;flex:none}
+.card .crow{display:flex;gap:8px;align-items:flex-start}.card .crow>div{flex:1}
+.leadbox{background:var(--card);border-radius:12px;padding:10px 12px;display:grid;gap:8px}
+.leadbox .row{gap:8px}
+.lres{display:grid;gap:6px;margin:8px 0}
+.lres label{display:flex;gap:10px;align-items:flex-start;background:var(--card);border-radius:10px;padding:8px 10px;cursor:pointer}
+.lres input{width:24px;height:24px;flex:none;margin-top:2px;accent-color:var(--ink)}
+.lres small{display:block;color:var(--mut)}
 @media(max-width:820px){.week{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.row2{grid-template-columns:minmax(0,1fr)}.veil{align-items:flex-end;padding:0}.sheet{border-radius:16px 16px 0 0;max-height:94%}.tab{padding:0 12px}.prow{grid-template-columns:minmax(0,1fr) repeat(4,minmax(44px,auto));padding:10px}}
 </style>
@@ -216,12 +226,12 @@ function dueLabel(t,s){
 }
 function setState(m){$("#state").textContent=m}
 function toast(msg,fn,label){$("#tm").textContent=msg;toastFn=fn||null;const b=$("#tact");b.style.display=fn?"":"none";b.textContent=label||"ביטול";$("#toast").classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>$("#toast").classList.remove("on"),fn?8000:4000)}
-const ERR={NO_ACCESS:"אין הרשאה לפעולה הזאת",STALE:"מישהו עדכן את המשימה בינתיים. רעננתי – בדקו ונסו שוב",BUSY:"השרת עמוס, נסו שוב בעוד רגע",NO_TITLE:"צריך לכתוב שם למשימה",NOT_FOUND:"המשימה לא נמצאה (אולי נמחקה)",BAD_CODE:"הקוד לא מוכר"};
+const ERR={NO_LEAD:"לא מצאתי את הליד במערכת הלידים. בדקו את המזהה (L-1234)",NO_ACCESS:"אין הרשאה לפעולה הזאת",STALE:"מישהו עדכן את המשימה בינתיים. רעננתי – בדקו ונסו שוב",BUSY:"השרת עמוס, נסו שוב בעוד רגע",NO_TITLE:"צריך לכתוב שם למשימה",NOT_FOUND:"המשימה לא נמצאה (אולי נמחקה)",BAD_CODE:"הקוד לא מוכר"};
 async function send(fn,args,ok,undo){
   busy++;sub();
   try{S=await call(fn,code,...args);lastLoad=Date.now();me=S.me;busy--;render();if(ok)toast(ok,undo);return true}
   catch(e){busy--;const m=String(e&&e.message||"");
-    toast(ERR[m]||"השמירה לא הצליחה. בדקו חיבור ונסו שוב",()=>send(fn,args,ok,undo),"נסו שוב");
+    toast(ERR[m.split(":")[0]]||"השמירה לא הצליחה. בדקו חיבור ונסו שוב",()=>send(fn,args,ok,undo),"נסו שוב");
     await reload(true);return false}
 }
 async function reload(force){
@@ -253,9 +263,10 @@ function card(t,s,opts){
     subs.length?`<span>תתי משימות ${subs.filter(c=>c.d).length}/${subs.length}</span>`:"",
     !done&&isStale(t)?`<span class="late">בלי עדכון ${Math.floor((Date.now()-(t.upd||t.created))/864e5)} ימים</span>`:""].join("");
   const chk=!opts.noCheck&&s&&ppl.includes(s)&&(isMgr()||s===me.slug);
+  const L=t.lead,ph=L&&L.phones&&L.phones[0];
   return `<article class="card${chk?"":" noc"}${done?" done":""}${t.prio==="high"&&!done?" urgent":""}" data-id="${esc(t.id)}" data-s="${esc(s||"")}" tabindex="0">
     ${chk?`<button class="chk" type="button" data-act="toggle" aria-label="${done?"החזרה לפתוחות":"סימון כבוצע"}"><i></i></button>`:""}
-    <div><div class="t">${esc(t.title)}</div>${meta?`<div class="meta">${meta}</div>`:""}${last&&!done?`<div class="last">${esc(whoName(last))}: ${esc(last.t)}</div>`:""}</div></article>`;
+    <div class="crow"><div><div class="t">${esc(t.title)}</div>${L?`<div class="meta"><span>📇 ${esc(L.id)}${L.city?" · "+esc(L.city):""}${ph?" · "+esc(ph):""}</span></div>`:""}${meta?`<div class="meta">${meta}</div>`:""}${last&&!done?`<div class="last">${esc(whoName(last))}: ${esc(last.t)}</div>`:""}</div>${ph&&!done?`<a class="qcall" href="tel:${esc(ph)}" aria-label="התקשרות ל${esc(L.name||L.id)}">📞</a>`:""}</div></article>`;
 }
 function groups(L,s){
   const td=today(),endW=ymd(addDays(sunday(new Date()),6));
@@ -301,7 +312,7 @@ function renderPerson(s){
   h+=(isMgr()?`<h2 class="sec">${mine?"המשימות שלי":esc(NAME(s))}<span></span></h2>`:"")+summaryLine(L,s);
   h+=`<div class="tabs" role="tablist"><button class="tab" role="tab" data-v="tasks" aria-selected="${tab==="tasks"}">משימות</button><button class="tab" role="tab" data-v="week" aria-selected="${tab==="week"}">פגישה שבועית</button></div>`;
   if(tab==="week")return h+renderWeek(s);
-  h+=`<div class="row between" style="margin-top:12px">${chipsHtml()}<button class="btn pri" type="button" data-act="new">+ משימה ${isMgr()&&!mine?"ל"+esc(NAME(s)):"חדשה"}</button></div>`;
+  h+=`<div class="row between" style="margin-top:12px">${chipsHtml()}<div class="row">${isMgr()?`<button class="btn" type="button" data-act="leads">📞 לידים להתקשרות</button>`:""}<button class="btn pri" type="button" data-act="new">+ משימה ${isMgr()&&!mine?"ל"+esc(NAME(s)):"חדשה"}</button></div></div>`;
   return h+groups(applyFilt(L,s),s);
 }
 function renderHome(){
@@ -311,7 +322,7 @@ function renderHome(){
   const att=[["באיחור",take(t=>t.due&&t.due<td&&peopleOf(t).some(p=>isLate(t,p)))],["תקועות",take(t=>isStuck(t))],["דחופות שעוד לא התחילו",take(t=>t.prio==="high"&&t.status==="todo")],[`בלי עדכון ${STALE_DAYS}+ ימים`,take(isStale)]];
   const ppl=[...S.team].sort((a,b)=>(a.slug===me.slug?-1:b.slug===me.slug?1:0));
   let h=showTips?tipsHtml():"";
-  h+=`<div class="row between" style="margin-top:16px"><button class="btn" type="button" data-p="${esc(me.slug)}">המשימות שלי (${listOf(me.slug).filter(t=>isOpen(t,me.slug)).length})</button><button class="btn pri" type="button" data-act="new">+ משימה חדשה</button></div>`;
+  h+=`<div class="row between" style="margin-top:16px"><button class="btn" type="button" data-p="${esc(me.slug)}">המשימות שלי (${listOf(me.slug).filter(t=>isOpen(t,me.slug)).length})</button><div class="row"><button class="btn" type="button" data-act="leads">📞 לידים להתקשרות</button><button class="btn pri" type="button" data-act="new">+ משימה חדשה</button></div></div>`;
   h+=`<h2 class="sec">הצוות<span>פתוחות · באיחור · תקועות · דיווח השבוע</span></h2><div class="people">`+ppl.map(p=>{
     const L=listOf(p.slug),o=L.filter(t=>isOpen(t,p.slug)),late=o.filter(t=>isLate(t,p.slug)).length,stuck=o.filter(t=>isStuck(t,p.slug)).length;
     return `<button class="prow" type="button" data-p="${esc(p.slug)}"><b>${esc(p.name)}${p.slug===me.slug?' <span class="me">(אני)</span>':""}</b>
@@ -358,7 +369,7 @@ function render(){
 /* ---------- חלון משימה ---------- */
 function task(){return S.tasks.find(x=>x.id===openId)}
 function openTask(id){openId=id;mode="view";form=null;$("#veil").classList.add("on");drawSheet();setTimeout(()=>{const b=$("#shClose");b&&b.focus()},30)}
-function closeSheet(){$("#veil").classList.remove("on");openId=null;form=null;if(pendingRefresh)reload()}
+function closeSheet(){$("#veil").classList.remove("on");openId=null;form=null;lf=null;mode="view";if(pendingRefresh)reload()}
 function drawSheet(){
   if(mode==="edit")return drawForm();
   const t=task();if(!t){closeSheet();return}
@@ -367,6 +378,12 @@ function drawSheet(){
   const canTick=c=>isMgr()||ed||!c.u||c.u===me.slug, canDel=c=>isMgr()||ed||c.by===me.slug;
   let h=`<div class="sh-head"><h3 id="shT">${esc(t.title)}</h3><button class="icon" id="shClose" type="button" data-a="close" aria-label="סגירה">×</button></div>
   <div class="meta" style="font-size:15px">${dueLabel(t,iam?me.slug:null)||"<span>בלי תאריך יעד</span>"}${t.prio==="high"?`<span class="flag">דחוף</span>`:""}<span>${shared?"משותפת: ":"של: "}${ppl.map(p=>esc(NAME(p))).join(", ")}</span>${t.by&&t.by.length>1&&S.names[t.by]?`<span>נוצרה ע"י ${esc(NAME(t.by))}</span>`:""}</div>`;
+  if(t.lead){const L=t.lead,wa=p=>"https://wa.me/972"+p.replace(/^0/,"");
+    h+=`<div class="blk"><span class="lbl">ליד ממערכת הלידים · ${esc(L.id)}</span><div class="leadbox">
+      <div><b>${esc(L.name)}</b>${L.city?" · "+esc(L.city):""}${L.contact?`<br><small>איש קשר: ${esc(L.contact)}</small>`:""}</div>
+      ${(L.phones||[]).length?`<div class="row">${L.phones.map((p,i)=>`<a class="callbtn${i?"":" pri"}" href="tel:${esc(p)}">📞 ${esc(p)}</a>`).join("")}<a class="callbtn" href="${esc(wa(L.phones[0]))}" target="_blank" rel="noopener">💬 וואטסאפ</a></div>`:`<div class="empty" style="padding:8px">אין מספר טלפון בליד</div>`}
+      ${L.products?`<small>מוצרים רלוונטיים: ${esc(L.products)}</small>`:""}${L.next?`<small>${L.hot?"🔥 ":""}פעולה הבאה במערכת: ${esc(L.next)}</small>`:""}${L.status?`<small>סטטוס במערכת הלידים: ${esc(L.status)}</small>`:""}
+      <small>אחרי השיחה: מעדכנים את התוצאה בטופס הלידים, ומסמנים כאן בוצע.</small></div></div>`}
   if(iam)h+=`<div class="blk"><span class="lbl">${shared?"הסטטוס שלי":"סטטוס"}</span><div class="seg" role="group" aria-label="סטטוס">${ST.map(([k,l])=>`<button type="button" data-a="st" data-k="${k}" aria-pressed="${my.s===k}">${l}</button>`).join("")}</div>
     ${shared?`<div class="f" style="margin-top:10px"><label for="myr">הדיווח שלי על החלק שלי</label><textarea id="myr" maxlength="2000" placeholder="מה עשיתי, מה נשאר">${esc(my.r||"")}</textarea><div><button class="btn sm" type="button" data-a="myr">שמירת הדיווח</button></div></div>`:""}</div>`;
   if(shared||(isMgr()&&!iam))h+=`<div class="blk"><span class="lbl">${shared?"מה מצב כל אחד":"סטטוס"}</span><div class="parts">${ppl.filter(p=>p!==me.slug).map(p=>{const pt=partOf(t,p);
@@ -384,7 +401,7 @@ function patch(ops,ok){const t=task();if(!t)return;return send("api_patch",[t.id
 function openForm(t,forWho){
   mode="edit";openId=t?t.id:null;
   const ppl=t?peopleOf(t):[forWho||(isMgr()?(sel||me.slug):me.slug)];
-  form={id:t?t.id:null,rev:t?t.rev:null,title:t?t.title:"",people:[...ppl],emp:t?t.emp:ppl[0],due:t?t.due:"",prio:t?t.prio:"normal",notes:t?t.notes:"",subs:t?(t.subs||[]).map(c=>({...c})):[],parts:t?t.parts:null};
+  form={leadId:t&&t.lead?t.lead.id:"",id:t?t.id:null,rev:t?t.rev:null,title:t?t.title:"",people:[...ppl],emp:t?t.emp:ppl[0],due:t?t.due:"",prio:t?t.prio:"normal",notes:t?t.notes:"",subs:t?(t.subs||[]).map(c=>({...c})):[],parts:t?t.parts:null};
   $("#veil").classList.add("on");drawForm();setTimeout(()=>$("#ft")&&$("#ft").focus(),60);
 }
 function drawForm(){
@@ -395,17 +412,43 @@ function drawForm(){
   ${isMgr()?`<div class="f"><span class="lbl">למי (אפשר כמה אנשים)</span><div class="pick" role="group" aria-label="משתתפים">${S.team.map(p=>`<button type="button" data-a="pp" data-u="${esc(p.slug)}" aria-pressed="${f.people.includes(p.slug)}">${esc(p.name)}</button>`).join("")}</div></div>`:""}
   <div class="row2"><div class="f"><label for="fd">תאריך יעד</label><input id="fd" type="date" value="${esc(f.due)}"><div class="quick">${q.map(([l,v])=>`<button type="button" data-a="qd" data-v="${v}">${l}</button>`).join("")}</div></div>
   <div class="f"><span class="lbl">עדיפות</span><div class="seg" role="group" aria-label="עדיפות">${PR.map(([k,l])=>`<button type="button" data-a="fp" data-k="${k}" aria-pressed="${f.prio===k}">${l}</button>`).join("")}</div></div></div>
+  ${isMgr()?`<div class="f"><label for="fl">מזהה ליד ממערכת הלידים (לא חובה)</label><input id="fl" maxlength="12" placeholder="L-1234" value="${esc(f.leadId||"")}" autocapitalize="characters"></div>`:""}
   <div class="f"><label for="fn">מה צריך לעשות (פירוט)</label><textarea id="fn" maxlength="3000">${esc(f.notes)}</textarea></div>
   <div class="f"><span class="lbl">תתי משימות</span><div class="subs">${f.subs.map((c,i)=>`<div class="sb"><span class="tx">${esc(c.t)}</span>${c.u&&f.people.length>1?`<small>${esc(NAME(c.u))}</small>`:""}${c.due?`<small>${fmt(c.due)}</small>`:""}<button class="x" type="button" data-a="frm" data-i="${i}" aria-label="הסרה">×</button></div>`).join("")}</div>
     <div class="addsub"><input class="inp" id="fsub" maxlength="200" placeholder="תת משימה" aria-label="תת משימה"><button class="btn sm" type="button" data-a="fsub">הוספה</button>
     <div class="more">${f.people.length>1?`<select class="inp" id="fsubu" aria-label="אחראי"><option value="">בלי אחראי</option>${f.people.map(p=>`<option value="${esc(p)}">${esc(NAME(p))}</option>`).join("")}</select>`:""}<input class="inp" id="fsubd" type="date" aria-label="תאריך יעד לתת המשימה"></div></div></div>
   <div class="acts"><span></span><div><button class="btn" type="button" data-a="fcancel">ביטול</button><button class="btn pri" type="button" data-a="fsave">שמירה</button></div></div>`;
 }
-function grabForm(){if(!form)return;const a=$("#ft"),b=$("#fd"),c=$("#fn");if(a)form.title=a.value;if(b)form.due=b.value;if(c)form.notes=c.value}
+let lf=null;
+function openLeads(who){mode="leads";openId=null;lf={q:"",res:[],sel:{},people:[who],due:today(),note:"",busy:0,msg:""};$("#veil").classList.add("on");drawLeads();setTimeout(()=>$("#lq")&&$("#lq").focus(),60)}
+function drawLeads(){
+  const f=lf,chosen=Object.keys(f.sel);
+  $("#sheet").innerHTML=`<div class="sh-head"><h3 id="shT">לידים להתקשרות</h3><button class="icon" type="button" data-a="close" aria-label="סגירה">×</button></div>
+  <p class="sub" style="margin-top:4px">מחפשים ליד לפי שם, טלפון או מזהה (L-1234), מסמנים, ובוחרים למי. כל ליד נכנס כמשימה עם כפתור חיוג.</p>
+  <div class="addsub" style="margin-top:10px"><input class="inp" id="lq" maxlength="60" value="${esc(f.q)}" placeholder="שם / טלפון / L-1234" aria-label="חיפוש ליד"><button class="btn sm" type="button" data-a="lsearch">${f.busy?"מחפש…":"חיפוש"}</button></div>
+  ${f.msg?`<p class="sub">${esc(f.msg)}</p>`:""}
+  <div class="lres">${f.res.map(L=>`<label><input type="checkbox" data-a="lpick" data-id="${esc(L.id)}"${f.sel[L.id]?" checked":""}><span><b>${esc(L.name)}</b> · ${esc(L.id)}${L.hot?" 🔥":""}<small>${[L.city,(L.phones||[])[0],L.owner?"אחראי: "+L.owner:"",L.status].filter(Boolean).map(esc).join(" · ")}</small></span></label>`).join("")}</div>
+  ${chosen.length?`<div class="f"><span class="lbl">נבחרו ${chosen.length}: ${chosen.map(esc).join(", ")}</span></div>`:""}
+  <div class="f"><span class="lbl">למי</span><div class="pick" role="group" aria-label="למי">${S.team.map(p=>`<button type="button" data-a="lpp" data-u="${esc(p.slug)}" aria-pressed="${f.people.includes(p.slug)}">${esc(p.name)}</button>`).join("")}</div></div>
+  <div class="row2"><div class="f"><label for="ld">עד מתי</label><input id="ld" type="date" value="${esc(f.due)}"></div><div class="f"><label for="ln">הערה (לא חובה)</label><input id="ln" maxlength="300" value="${esc(f.note)}" placeholder="למשל: להציע הדגמה"></div></div>
+  <div class="acts"><span></span><div><button class="btn" type="button" data-a="close">ביטול</button><button class="btn pri" type="button" data-a="lsave"${chosen.length?"":" disabled"}>הוספה (${chosen.length})</button></div></div>`;
+}
+async function leadSearch(){const q=$("#lq").value.trim();lf.q=q;if(q.length<2){lf.msg="כתבו לפחות 2 תווים";drawLeads();return}
+  lf.busy=1;lf.msg="";drawLeads();
+  try{lf.res=await call("api_findLead",code,q);lf.msg=lf.res.length?"":"לא נמצאו לידים"}catch(e){lf.msg="החיפוש לא הצליח, נסו שוב"}
+  lf.busy=0;drawLeads();}
+function grabForm(){if(!form)return;const a=$("#ft"),b=$("#fd"),c=$("#fn"),l=$("#fl");if(a)form.title=a.value;if(b)form.due=b.value;if(c)form.notes=c.value;if(l)form.leadId=l.value.trim()}
 
 $("#sheet").addEventListener("click",async e=>{
   const b=e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a,t=task();
   if(a==="close"){closeSheet();return}
+  if(mode==="leads"){
+    const d=$("#ld"),n=$("#ln");if(d)lf.due=d.value;if(n)lf.note=n.value;
+    if(a==="lsearch"){await leadSearch();return}
+    if(a==="lpp"){const u=b.dataset.u,i=lf.people.indexOf(u);if(i>=0){if(lf.people.length>1)lf.people.splice(i,1)}else lf.people.push(u);drawLeads();return}
+    if(a==="lsave"){const ids=Object.keys(lf.sel);if(!ids.length)return;b.disabled=true;b.textContent="מוסיף…";
+      const ok=await send("api_leadTasks",[ids,{people:lf.people,due:lf.due,note:lf.note}],ids.length===1?"הליד נוסף כמשימה":ids.length+" לידים נוספו כמשימות");if(ok)closeSheet();else drawLeads();return}
+    return}
   if(a==="fcancel"){if(form&&form.id){mode="view";form=null;drawSheet()}else closeSheet();return}
   if(mode==="edit"){
     grabForm();
@@ -418,6 +461,7 @@ $("#sheet").addEventListener("click",async e=>{
       if(!form.title.trim()){toast("צריך לכתוב מה המשימה");$("#ft").focus();return}
       const nt={id:form.id||newId(),title:form.title.trim(),people:form.people,emp:form.people.includes(form.emp)?form.emp:form.people[0],due:form.due,prio:form.prio,notes:form.notes.trim(),subs:form.subs};
       if(form.id)nt.rev=form.rev;
+      if(isMgr())nt.leadId=form.leadId||"";
       const isNew=!form.id;
       if(isNew)nt.parts={};
       if(isMgr()&&!sel)sel=null;
@@ -438,19 +482,21 @@ $("#sheet").addEventListener("click",async e=>{
     const id=t.id;closeSheet();await send("api_deleteTask",[id],"המשימה נמחקה",()=>send("api_restoreTask",[id],"המשימה הוחזרה"));return}
 });
 $("#sheet").addEventListener("change",async e=>{
-  const el=e.target,t=task();if(!t||mode!=="view")return;
+  const el=e.target,t=task();
+  if(mode==="leads"&&el.dataset.a==="lpick"){if(el.checked)lf.sel[el.dataset.id]=1;else delete lf.sel[el.dataset.id];drawLeads();return}if(!t||mode!=="view")return;
   if(el.dataset.a==="sub"){await patch([{op:"sub_set",id:el.dataset.id,d:el.checked}]);return}
   if(el.dataset.a==="pst"){await patch([{op:"part",u:el.dataset.u,s:el.value}],"הסטטוס עודכן");return}
 });
 $("#sheet").addEventListener("keydown",e=>{
   if(e.key!=="Enter"||e.target.tagName!=="INPUT")return;
-  const m={nsub:"subadd",nlog:"logadd",fsub:"fsub"}[e.target.id];if(m){e.preventDefault();const b=$(`[data-a=${m}]`);b&&b.click()}
+  const m={nsub:"subadd",nlog:"logadd",fsub:"fsub",lq:"lsearch"}[e.target.id];if(m){e.preventDefault();const b=$(`[data-a=${m}]`);b&&b.click()}
 });
-$("#veil").addEventListener("click",e=>{if(e.target.id==="veil"){if(mode==="edit")return;closeSheet()}});
+$("#veil").addEventListener("click",e=>{if(e.target.id==="veil"){if(mode==="edit"||mode==="leads")return;closeSheet()}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#veil").classList.contains("on"))closeSheet()});
 
 /* ---------- ראשי ---------- */
 $("#main").addEventListener("click",async e=>{
+  if(e.target.closest("a.qcall"))return;
   const tb=e.target.closest(".tab");if(tb){tab=tb.dataset.v;render();return}
   const ch=e.target.closest(".chip");if(ch){filt=ch.dataset.f;render();return}
   const p=e.target.closest("[data-p]");if(p){sel=p.dataset.p;tab="tasks";filt="all";render();window.scrollTo(0,0);return}
@@ -458,6 +504,7 @@ $("#main").addEventListener("click",async e=>{
   if(b){const a=b.dataset.act;
     if(a==="home"){sel=null;render();window.scrollTo(0,0);return}
     if(a==="new"){openForm(null,sel||me.slug);return}
+    if(a==="leads"){openLeads(sel||me.slug);return}
     if(a==="tipsoff"){showTips=false;ls.set("stk_tips","1");render();return}
     if(a==="wprev"){wk=addDays(wk,-7);render();return}
     if(a==="wnext"){wk=addDays(wk,7);render();return}
