@@ -143,6 +143,8 @@ textarea{min-height:76px;resize:vertical}
 .toast.on{display:flex}
 .toast button{background:none;border:1.5px solid var(--inv);color:var(--inv);border-radius:8px;min-height:40px;padding:0 12px;font-weight:700;cursor:pointer}
 .back{margin-top:14px}
+.crmstrip{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;background:var(--card);border-radius:12px;padding:8px 12px;margin-top:12px;font-size:15px}
+.crmstrip b{font-weight:900}.crmstrip .late{font-weight:800}
 .callbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 14px;border-radius:10px;font-weight:800;text-decoration:none;border:1.5px solid var(--ink);color:var(--ink);background:var(--bg);white-space:nowrap}
 .callbtn.pri{background:var(--green);border-color:var(--green);color:#fff}
 .card .qcall{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--green);color:#fff;text-decoration:none;font-size:20px;flex:none}
@@ -308,12 +310,17 @@ function applyFilt(L,s){
   if(filt==="mine")return L.filter(t=>t.by===me.slug);
   return L;
 }
+function crmStrip(s){
+  const c=S.crm&&S.crm.by&&S.crm.by[s];if(!c)return"";
+  const mine=s===me.slug;
+  return `<div class="crmstrip"><span>📇 מערכת הלידים: <b>${c.today}</b> פולואפים להיום${c.late?` · <span class="late">${c.late} באיחור</span>`:""}${c.hot?` · ${c.hot} חמים 🔥`:""}</span>${mine?`<button class="btn sm" type="button" data-act="crmopen">פתח את טופס הלידים</button>`:""}</div>`;
+}
 function renderPerson(s){
   const L=listOf(s),mine=s===me.slug;
   let h="";
   if(isMgr())h+=`<button class="btn sm back" type="button" data-act="home">→ כל הצוות</button>`;
   if(showTips)h+=tipsHtml();
-  h+=(isMgr()?`<h2 class="sec">${mine?"המשימות שלי":esc(NAME(s))}<span></span></h2>`:"")+summaryLine(L,s);
+  h+=(isMgr()?`<h2 class="sec">${mine?"המשימות שלי":esc(NAME(s))}<span></span></h2>`:"")+summaryLine(L,s)+crmStrip(s);
   h+=`<div class="tabs" role="tablist"><button class="tab" role="tab" data-v="tasks" aria-selected="${tab==="tasks"}">משימות</button><button class="tab" role="tab" data-v="week" aria-selected="${tab==="week"}">פגישה שבועית</button></div>`;
   if(tab==="week")return h+renderWeek(s);
   h+=`<div class="row between" style="margin-top:12px">${chipsHtml()}<div class="row">${isMgr()?`<button class="btn" type="button" data-act="leads">📞 לידים להתקשרות</button>`:""}<button class="btn pri" type="button" data-act="new">+ משימה ${isMgr()&&!mine?"ל"+esc(NAME(s)):"חדשה"}</button></div></div>`;
@@ -331,6 +338,7 @@ function renderHome(){
     const L=listOf(p.slug),o=L.filter(t=>isOpen(t,p.slug)),late=o.filter(t=>isLate(t,p.slug)).length,stuck=o.filter(t=>isStuck(t,p.slug)).length;
     return `<button class="prow" type="button" data-p="${esc(p.slug)}"><b>${esc(p.name)}${p.slug===me.slug?' <span class="me">(אני)</span>':""}</b>
       <span class="n"><strong>${o.length}</strong>פתוחות</span><span class="n${late?" hot":""}"><strong>${late}</strong>באיחור</span><span class="n${stuck?" hot":""}"><strong>${stuck}</strong>תקועות</span><span class="n"><strong>${hasReport(p.slug,wkKey)?"✓":"–"}</strong>דיווח</span></button>`}).join("")+`</div>`;
+  if(S.crm&&S.crm.unownedHot)h+=`<div class="crmstrip"><span>📇 לידים חמים בלי אחראי במערכת הלידים: <b>${S.crm.unownedHot}</b> 🔥</span><button class="btn sm" type="button" data-act="crmopen">פתח את טופס הלידים</button></div>`;
   const n=att.reduce((a,x)=>a+x[1].length,0);
   h+=`<h2 class="sec">דורש תשומת לב<span>${n}</span></h2>`;
   h+=n?att.filter(x=>x[1].length).map(([l,a])=>`<h3 class="grp${l==="באיחור"||l==="תקועות"?" hot":""}">${l} <span>${a.length}</span></h3><div class="list">${a.map(t=>card(t,null,{noCheck:1,showWho:1})).join("")}</div>`).join(""):`<div class="empty">הכל מעודכן. אין משימות באיחור, תקועות או בלי עדכון.</div>`;
@@ -516,6 +524,10 @@ $("#main").addEventListener("click",async e=>{
     if(a==="home"){sel=null;render();window.scrollTo(0,0);return}
     if(a==="new"){openForm(null,sel||me.slug);return}
     if(a==="leads"){openLeads(sel||me.slug);return}
+    if(a==="crmopen"){
+      if(!me.crmk){const v=prompt("הדביקו פעם אחת את הקישור האישי שלכם לטופס הלידים (נשמר רק לכם):");const k=keyFrom(v);if(!v)return;if(!k){toast("זה לא נראה כמו הקישור לטופס הלידים (צריך להופיע בו k=)");return}
+        const ok=await send("api_setCrmKey",[k],"נשמר");if(!ok)return}
+      window.open(CRM_BASE+"?k="+encodeURIComponent(me.crmk),"_blank","noopener");return}
     if(a==="tipsoff"){showTips=false;ls.set("stk_tips","1");render();return}
     if(a==="wprev"){wk=addDays(wk,-7);render();return}
     if(a==="wnext"){wk=addDays(wk,7);render();return}
