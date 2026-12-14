@@ -199,7 +199,22 @@ const dayDiff=s=>Math.round((parse(s)-parse(today()))/864e5);
 const when=ms=>{const d=new Date(ms);return d.getDate()+"."+(d.getMonth()+1)+" "+pad(d.getHours())+":"+pad(d.getMinutes())};
 const ago=ms=>{if(!ms)return"";const m=Math.round((Date.now()-ms)/6e4);if(m<1)return"עכשיו";if(m<60)return"לפני "+m+" דק'";const h=Math.round(m/60);if(h<24)return"לפני "+h+" שע'";const d=Math.round(h/24);return d===1?"אתמול":"לפני "+d+" ימים"};
 const ls={get(k){try{return localStorage.getItem(k)||""}catch(e){return""}},set(k,v){try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
-const call=(fn,...a)=>fetch(API,{method:"POST",body:JSON.stringify({fn,args:a})}).then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.error||"ERR");return j.data});
+// בקשה לשרת עם הגבלת זמן: אם הטלפון "נתקע" על בקשה, מוותרים עליה ומנסים שוב במקום לחכות לנצח
+const READS={api_load:1,api_rev:1};
+function call1(fn,a,ms){
+  const ac=typeof AbortController!=="undefined"?new AbortController():null;
+  const t=setTimeout(()=>ac&&ac.abort(),ms);
+  return fetch(API,{method:"POST",body:JSON.stringify({fn,args:a}),signal:ac?ac.signal:undefined,cache:"no-store"})
+    .then(r=>r.json()).then(j=>{clearTimeout(t);if(!j.ok)throw new Error(j.error||"ERR");return j.data},e=>{clearTimeout(t);throw new Error(e&&e.name==="AbortError"?"TIMEOUT":"NET")});
+}
+async function call(fn,...a){
+  if(!READS[fn])return call1(fn,a,45000);
+  try{return await call1(fn,a,fn==="api_load"?12000:12000)}
+  catch(e){if(!/^(TIMEOUT|NET)$/.test(e.message))throw e;return call1(fn,a,20000)}
+}
+const cacheKey=()=>"stk_cache_"+code;
+function saveCache(){try{if(S)localStorage.setItem(cacheKey(),JSON.stringify(S))}catch(e){}}
+function readCache(){try{return JSON.parse(localStorage.getItem(cacheKey())||"null")}catch(e){return null}}
 
 let code="",S=null,me=null,sel=null,tab="tasks",filt="all",wk=sunday(new Date()),showTips=false;
 let openId=null,mode="view",form=null,toastFn=null,toastT=0,busy=0,pendingRefresh=false,lastLoad=0;
@@ -235,14 +250,14 @@ function toast(msg,fn,label){$("#tm").textContent=msg;toastFn=fn||null;const b=$
 const ERR={BAD_LINK:"הקישור לא תקין. העתיקו את הקישור המלא לטופס הלידים",NO_LEAD:"לא מצאתי את הליד במערכת הלידים. בדקו את המזהה (L-1234)",NO_ACCESS:"אין הרשאה לפעולה הזאת",STALE:"מישהו עדכן את המשימה בינתיים. רעננתי – בדקו ונסו שוב",BUSY:"השרת עמוס, נסו שוב בעוד רגע",NO_TITLE:"צריך לכתוב שם למשימה",NOT_FOUND:"המשימה לא נמצאה (אולי נמחקה)",BAD_CODE:"הקוד לא מוכר"};
 async function send(fn,args,ok,undo){
   busy++;sub();
-  try{S=await call(fn,code,...args);lastLoad=Date.now();me=S.me;busy--;render();if(ok)toast(ok,undo);return true}
+  try{S=await call(fn,code,...args);lastLoad=Date.now();me=S.me;saveCache();busy--;render();if(ok)toast(ok,undo);return true}
   catch(e){busy--;const m=String(e&&e.message||"");
     toast(ERR[m.split(":")[0]]||"השמירה לא הצליחה. בדקו חיבור ונסו שוב",()=>send(fn,args,ok,undo),"נסו שוב");
     await reload(true);return false}
 }
 async function reload(force){
   if(!code)return;
-  try{S=await call("api_load",code);me=S.me;lastLoad=Date.now();setState("");pendingRefresh=false;if(force||!typing())render();else pendingRefresh=true}
+  try{S=await call("api_load",code);me=S.me;lastLoad=Date.now();saveCache();setState("");pendingRefresh=false;if(force||!typing())render();else pendingRefresh=true}
   catch(e){if(String(e&&e.message).includes("BAD_CODE")){logout(true);return}setState("אין חיבור כרגע, מנסה שוב…")}
 }
 const typing=()=>{const a=document.activeElement;return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value!==""};
@@ -559,13 +574,22 @@ function loginScreen(err){
   $("#main").innerHTML=`<form class="login" id="login">${err?`<p class="err">${esc(err)}</p>`:""}<div class="f"><label for="lc">קוד אישי</label><input id="lc" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" required></div><button class="btn pri" type="submit">כניסה</button></form>`;
   setTimeout(()=>$("#lc")&&$("#lc").focus(),30);
 }
-function logout(bad){code="";ls.set("stk_code","");history.replaceState(null,"",location.pathname);loginScreen(bad?"הקוד כבר לא פעיל. בקשו קוד חדש.":"")}
+function logout(bad){try{localStorage.removeItem(cacheKey())}catch(e){}code="";ls.set("stk_code","");history.replaceState(null,"",location.pathname);loginScreen(bad?"הקוד כבר לא פעיל. בקשו קוד חדש.":"")}
 async function enter(c){
-  code=c.toLowerCase();setState("טוען…");
-  try{S=await call("api_load",code);me=S.me;lastLoad=Date.now();ls.set("stk_code",code);
+  code=c.toLowerCase();
+  // פתיחה מיידית: מציגים את מה שנטען בפעם הקודמת, ומעדכנים ברקע
+  const cached=readCache();
+  if(cached&&cached.me){S=cached;me=S.me;lastLoad=0;showTips=!ls.get("stk_tips");render();setState("מתעדכן…")}
+  else setState("טוען…");
+  try{S=await call("api_load",code);me=S.me;lastLoad=Date.now();ls.set("stk_code",code);saveCache();
     if(new URLSearchParams(location.search).get("k")!==code)history.replaceState(null,"","?k="+code);
-    showTips=!ls.get("stk_tips");setState("");render()}
-  catch(e){code="";ls.set("stk_code","");loginScreen(String(e&&e.message||"").includes("BAD_CODE")?"הקוד לא מוכר. בדקו אותו ונסו שוב.":"לא הצלחתי להתחבר. בדקו חיבור לאינטרנט ונסו שוב.")}
+    showTips=!ls.get("stk_tips");setState("");if(!typing()&&!$("#veil").classList.contains("on"))render();else pendingRefresh=true}
+  catch(e){const m=String(e&&e.message||"");
+    if(m.includes("BAD_CODE")){logout(true);return}
+    if(S){setState("אין חיבור כרגע, מנסה שוב…");setTimeout(()=>reload(),8000);return}
+    $("#sub").textContent="";setState("");
+    $("#main").innerHTML=`<div class="login"><p class="err">השרת לא ענה בזמן. בדקו שיש אינטרנט ונסו שוב.</p><button class="btn pri" id="retry">נסו שוב</button></div>`;
+    $("#retry").onclick=()=>enter(c)}
 }
 setInterval(poll,30000);
 setInterval(sub,30000);
