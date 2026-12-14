@@ -149,6 +149,14 @@ textarea{min-height:76px;resize:vertical}
 .callbtn.pri{background:var(--green);border-color:var(--green);color:#fff}
 .card .qcall{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--green);color:#fff;text-decoration:none;font-size:20px;flex:none}
 .card .crow{display:flex;gap:8px;align-items:flex-start}.card .crow>div{flex:1}
+.qrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.qrow button,.qrow label{position:relative;display:inline-flex;align-items:center;min-height:32px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:inherit;font:inherit;font-size:13px;cursor:pointer}
+.card{touch-action:pan-y;transition:transform .18s ease,background-color .15s}
+.card.dragging{transition:none}
+.card.sw-r{background:color-mix(in srgb,var(--green) 22%,var(--card))}
+.card.sw-l{background:color-mix(in srgb,#2f6fdf 18%,var(--card))}
+@media (hover:none){.card:not(.qopen) .qrow{display:none}}
+.qrow input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;padding:0;margin:0;cursor:pointer}
 .leadbox{background:var(--card);border-radius:12px;padding:10px 12px;display:grid;gap:8px}
 .leadbox .row{gap:8px}
 .lres{display:grid;gap:6px;margin:8px 0}
@@ -217,6 +225,7 @@ function saveCache(){try{if(S)localStorage.setItem(cacheKey(),JSON.stringify(S))
 function readCache(){try{return JSON.parse(localStorage.getItem(cacheKey())||"null")}catch(e){return null}}
 
 let code="",S=null,me=null,sel=null,tab="tasks",filt="all",wk=sunday(new Date()),showTips=false;
+let qOpen=null,swiped=0;
 let openId=null,mode="view",form=null,toastFn=null,toastT=0,busy=0,pendingRefresh=false,lastLoad=0;
 
 const isMgr=()=>me&&me.role!=="employee";
@@ -231,7 +240,7 @@ const isStale=t=>{const d=Date.now()-(t.upd||t.created||0);return t.status!=="do
 const listOf=s=>S.tasks.filter(t=>peopleOf(t).includes(s));
 const byDue=(a,b)=>(a.due||"9999").localeCompare(b.due||"9999")||(a.prio==="high"?0:1)-(b.prio==="high"?0:1)||(a.created||0)-(b.created||0);
 const whoName=l=>l.w==="c"?"Claude":l.u?NAME(l.u):(l.w==="m"?"מנהל":"עובד");
-const canEdit=t=>isMgr()||((t.by===me.slug||(t.by==="e"&&t.emp===me.slug))&&peopleOf(t).length===1&&peopleOf(t)[0]===me.slug);
+const canEdit=t=>isMgr()||((t.by===me.slug||t.by==="leads"||(t.by==="e"&&t.emp===me.slug))&&peopleOf(t).length===1&&peopleOf(t)[0]===me.slug);
 const newId=()=>"t"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const subId=()=>"s"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const hasReport=(s,wkKey)=>{const w=S.weeks.find(x=>x.emp===s&&x.week===wkKey);return !!(w&&(w.did||w.stuck||w.next))};
@@ -285,9 +294,12 @@ function card(t,s,opts){
     !done&&isStale(t)?`<span class="late">בלי עדכון ${Math.floor((Date.now()-(t.upd||t.created))/864e5)} ימים</span>`:""].join("");
   const chk=!opts.noCheck&&s&&ppl.includes(s)&&(isMgr()||s===me.slug);
   const L=t.lead,ph=L&&L.phones&&L.phones[0];
-  return `<article class="card${chk?"":" noc"}${done?" done":""}${t.prio==="high"&&!done?" urgent":""}" data-id="${esc(t.id)}" data-s="${esc(s||"")}" tabindex="0">
+  // שינוי תאריך מהיר מהכרטיס, בלי להיכנס למשימה
+  const d0=new Date(),qd=[[ "היום",ymd(d0)],["מחר",ymd(addDays(d0,1))],["מחרתיים",ymd(addDays(d0,2))]].filter(([,v])=>v!==t.due);
+  const qrow=!done&&!opts.noQuick&&canEdit(t)?`<div class="qrow">${qd.map(([l,v])=>`<button type="button" data-act="qdue" data-v="${v}">${l}</button>`).join("")}<label data-act="qpick">📅 תאריך אחר<input type="date" class="qdate" value="${esc(t.due||"")}" aria-label="בחירת תאריך יעד"></label></div>`:"";
+  return `<article class="card${chk?"":" noc"}${qrow&&qOpen===t.id?" qopen":""}${done?" done":""}${t.prio==="high"&&!done?" urgent":""}" data-id="${esc(t.id)}" data-s="${esc(s||"")}" tabindex="0">
     ${chk?`<button class="chk" type="button" data-act="toggle" aria-label="${done?"החזרה לפתוחות":"סימון כבוצע"}"><i></i></button>`:""}
-    <div class="crow"><div><div class="t">${esc(t.title)}</div>${L?`<div class="meta"><span>📇 ${esc(L.id)}${L.city?" · "+esc(L.city):""}${ph?" · "+esc(ph):""}</span></div>`:""}${meta?`<div class="meta">${meta}</div>`:""}${last&&!done?`<div class="last">${esc(whoName(last))}: ${esc(last.t)}</div>`:""}</div>${ph&&!done?`<a class="qcall" href="tel:${esc(ph)}" aria-label="התקשרות ל${esc(L.name||L.id)}">📞</a>`:""}</div></article>`;
+    <div class="crow"><div><div class="t">${esc(t.title)}</div>${L?`<div class="meta"><span>📇 ${esc(L.id)}${L.city?" · "+esc(L.city):""}${ph?" · "+esc(ph):""}</span></div>`:""}${meta?`<div class="meta">${meta}</div>`:""}${last&&!done?`<div class="last">${esc(whoName(last))}: ${esc(last.t)}</div>`:""}${qrow}</div>${ph&&!done?`<a class="qcall" href="tel:${esc(ph)}" aria-label="התקשרות ל${esc(L.name||L.id)}">📞</a>`:""}</div></article>`;
 }
 function groups(L,s){
   const td=today(),endW=ymd(addDays(sunday(new Date()),6));
@@ -308,6 +320,7 @@ function tipsHtml(){
   const ios=/iP(hone|ad|od)/.test(navigator.userAgent)&&!navigator.standalone;
   return `<div class="tips"><b>איך זה עובד</b><ul>
     <li>לחיצה על העיגול = סימון שהחלק שלך בוצע.</li>
+    <li>החלקה של משימה ימינה = בוצע. החלקה שמאלה = כפתורים לשינוי התאריך (מחר, מחרתיים, תאריך אחר).</li>
     <li>לחיצה על משימה פותחת אותה: שם משנים סטטוס (כולל "תקוע"), מסמנים תתי משימות וכותבים עדכון קצר.</li>
     <li>במשימה משותפת כל אחד מעדכן את החלק שלו, וכולם רואים מי סיים.</li>
     <li>לפני הפגישה השבועית: ממלאים את הלשונית "פגישה שבועית".</li>
@@ -530,6 +543,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#veil").classLis
 
 /* ---------- ראשי ---------- */
 $("#main").addEventListener("click",async e=>{
+  if(Date.now()-swiped<400){e.preventDefault();return}
   if(e.target.closest("a.qcall"))return;
   const tb=e.target.closest(".tab");if(tb){tab=tb.dataset.v;render();return}
   const ch=e.target.closest(".chip");if(ch){filt=ch.dataset.f;render();return}
@@ -550,6 +564,8 @@ $("#main").addEventListener("click",async e=>{
       const d=L.filter(t=>!isOpen(t,s)&&inW(partOf(t,s).at||t.done_at||0)).map(t=>"• "+t.title).join("\n");const el=$("#w_did");if(el&&d){el.value=(el.value?el.value+"\n":"")+d;el.dispatchEvent(new Event("input",{bubbles:true}))}return}
     if(a==="wsave"){const f={};["did","stuck","next","mgr"].forEach(k=>{const el=$("#w_"+k);if(el)f[k]=el.value.trim()});
       const ok=await send("api_saveWeek",[sel,ymd(wk),f],"הדיווח נשמר");if(ok)ls.set("stk_w_"+sel+"_"+ymd(wk),"");return}
+    if(a==="qpick"){const i=b.querySelector("input");if(i&&i.showPicker&&e.target!==i){try{i.showPicker()}catch(x){}}return}
+    if(a==="qdue"){const c=b.closest(".card");quickDue(c.dataset.id,b.dataset.v);return}
     if(a==="toggle"){const c=b.closest(".card"),t=S.tasks.find(x=>x.id===c.dataset.id),s=c.dataset.s;if(!t)return;
       const prev=partOf(t,s).s,d=prev!=="done",ns=d?"done":(prev==="done"?"todo":prev);
       t.parts={...t.parts,[s]:{...partOf(t,s),s:ns}};if(peopleOf(t).length===1)t.status=ns;render();
@@ -558,7 +574,32 @@ $("#main").addEventListener("click",async e=>{
   }
   const c=e.target.closest(".card");if(c)openTask(c.dataset.id);
 });
-$("#main").addEventListener("keydown",e=>{if(e.key!=="Enter")return;const c=e.target.closest(".card");if(!c||e.target.closest("button"))return;openTask(c.dataset.id)});
+// החלקה על משימה: ימינה = בוצע, שמאלה = שינוי תאריך
+(function(){
+  let c=null,x0=0,y0=0,dx=0,dir=0;
+  const main=$("#main");
+  main.addEventListener("touchstart",e=>{const k=e.target.closest(".card");if(!k||e.touches.length!==1||e.target.closest("input,a.qcall"))return;c=k;x0=e.touches[0].clientX;y0=e.touches[0].clientY;dx=0;dir=0},{passive:true});
+  main.addEventListener("touchmove",e=>{if(!c)return;const x=e.touches[0].clientX-x0,y=e.touches[0].clientY-y0;
+    if(!dir){if(Math.abs(x)<10&&Math.abs(y)<10)return;dir=Math.abs(x)>Math.abs(y)*1.3?1:-1;if(dir===1)c.classList.add("dragging")}
+    if(dir!==1)return;e.preventDefault();
+    const canR=!!c.querySelector(".chk"),canL=!!c.querySelector(".qrow");
+    dx=x>0?(canR?Math.min(x,140):Math.min(x,24)):(canL?Math.max(x,-140):Math.max(x,-24));
+    c.style.transform=`translateX(${dx}px)`;c.classList.toggle("sw-r",dx>70);c.classList.toggle("sw-l",dx<-70)},{passive:false});
+  const end=()=>{if(!c)return;const k=c;c=null;k.classList.remove("dragging","sw-r","sw-l");k.style.transform="";
+    if(dir!==1)return;
+    if(dx>70){const b=k.querySelector(".chk");if(b)b.click()}
+    else if(dx<-70&&k.querySelector(".qrow")){const id=k.dataset.id;qOpen=qOpen===id?null:id;render()}
+    swiped=Date.now()};
+  main.addEventListener("touchend",end);main.addEventListener("touchcancel",end);
+})();
+$("#main").addEventListener("change",e=>{const i=e.target;if(i.classList&&i.classList.contains("qdate")){const c=i.closest(".card");if(c&&i.value)quickDue(c.dataset.id,i.value)}});
+async function quickDue(id,v){
+  const t=S.tasks.find(x=>x.id===id);if(!t||t.due===v)return;
+  const prev=t.due||"";t.due=v;qOpen=null;render();
+  const lbl=v===ymd(new Date())?"להיום":v===ymd(addDays(new Date(),1))?"למחר":v===ymd(addDays(new Date(),2))?"למחרתיים":"ל-"+v.split("-").reverse().slice(0,2).map(Number).join(".");
+  await send("api_patch",[id,[{op:"due",due:v}]],"הועבר "+lbl,()=>send("api_patch",[id,[{op:"due",due:prev}]],"בוטל"));
+}
+$("#main").addEventListener("keydown",e=>{if(e.key!=="Enter")return;const c=e.target.closest(".card");if(!c||e.target.closest("button,input,label"))return;openTask(c.dataset.id)});
 $("#main").addEventListener("input",e=>{const el=e.target;if(el.dataset&&el.dataset.draft){const k=el.dataset.draft,d=JSON.parse(ls.get(k)||"{}");d[el.id.slice(2)]=el.value;ls.set(k,JSON.stringify(d))}});
 $("#main").addEventListener("submit",e=>{if(e.target.id!=="login")return;e.preventDefault();const v=$("#lc").value.trim();if(v)enter(v)});
 $("#toast").addEventListener("click",e=>{if(!e.target.closest("#tact"))return;const f=toastFn;$("#toast").classList.remove("on");toastFn=null;if(f)f()});
