@@ -442,7 +442,7 @@ function patch(ops,ok){const t=task();if(!t)return;return send("api_patch",[t.id
 function openForm(t,forWho){
   mode="edit";openId=t?t.id:null;
   const ppl=t?peopleOf(t):[forWho||(isMgr()?(sel||me.slug):me.slug)];
-  form={leadId:t&&t.lead?t.lead.id:"",id:t?t.id:null,rev:t?t.rev:null,title:t?t.title:"",people:[...ppl],emp:t?t.emp:ppl[0],due:t?t.due:"",prio:t?t.prio:"normal",notes:t?t.notes:"",subs:t?(t.subs||[]).map(c=>({...c})):[],parts:t?t.parts:null};
+  form={nid:t?null:newId(),leadId:t&&t.lead?t.lead.id:"",id:t?t.id:null,rev:t?t.rev:null,title:t?t.title:"",people:[...ppl],emp:t?t.emp:ppl[0],due:t?t.due:"",prio:t?t.prio:"normal",notes:t?t.notes:"",subs:t?(t.subs||[]).map(c=>({...c})):[],parts:t?t.parts:null};
   $("#veil").classList.add("on");drawForm();setTimeout(()=>$("#ft")&&$("#ft").focus(),60);
 }
 function drawForm(){
@@ -499,14 +499,17 @@ $("#sheet").addEventListener("click",async e=>{
     if(a==="frm"){form.subs.splice(+b.dataset.i,1);drawForm();return}
     if(a==="fsub"){const v=$("#fsub").value.trim();if(!v)return;form.subs.push({id:subId(),t:v,d:false,u:($("#fsubu")||{}).value||"",due:$("#fsubd").value||""});drawForm();setTimeout(()=>$("#fsub").focus(),20);return}
     if(a==="fsave"){
+      if(form.saving)return; // מונע שמירה כפולה כשלוחצים כמה פעמים
       if(!form.title.trim()){toast("צריך לכתוב מה המשימה");$("#ft").focus();return}
-      const nt={id:form.id||newId(),title:form.title.trim(),people:form.people,emp:form.people.includes(form.emp)?form.emp:form.people[0],due:form.due,prio:form.prio,notes:form.notes.trim(),subs:form.subs};
+      const nt={id:form.id||form.nid,title:form.title.trim(),people:form.people,emp:form.people.includes(form.emp)?form.emp:form.people[0],due:form.due,prio:form.prio,notes:form.notes.trim(),subs:form.subs};
       if(form.id)nt.rev=form.rev;
       if(isMgr())nt.leadId=form.leadId||"";
       const isNew=!form.id;
       if(isNew)nt.parts={};
       if(isMgr()&&!sel)sel=null;
+      form.saving=1;b.disabled=true;b.textContent="שומר…";
       const ok=await send("api_saveTask",[nt],isNew?"המשימה נוספה":"נשמר");
+      if(form){form.saving=0;b.disabled=false;b.textContent="שמירה"}
       if(ok){if(isNew){closeSheet()}else{mode="view";form=null;openId=nt.id;drawSheet()}}
       return}
     return}
