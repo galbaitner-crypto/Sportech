@@ -149,6 +149,20 @@ textarea{min-height:76px;resize:vertical}
 .callbtn.pri{background:var(--green);border-color:var(--green);color:#fff}
 .card .qcall{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--green);color:#fff;text-decoration:none;font-size:20px;flex:none}
 .card .crow{display:flex;gap:8px;align-items:flex-start}.card .crow>div{flex:1}
+.rub{background:#2f6fdf;color:#fff;border-radius:4px;padding:0 6px;font-weight:700;white-space:nowrap}
+.upd{display:block;width:100%;text-align:start;background:var(--card);border:1.5px solid transparent;border-radius:12px;padding:10px 12px;margin-bottom:6px;cursor:pointer;font:inherit;color:inherit}
+.upd.new{border-color:var(--green)}.upd span{display:block;margin-top:4px;font-size:15px}.upd small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.chkrow{display:flex;gap:10px;align-items:flex-start;font-size:15px;cursor:pointer}.chkrow input{width:22px;height:22px;margin-top:1px;flex:none}
+.dnav{display:flex;gap:6px;align-items:center;font-size:14px;font-weight:600}
+.dnav button{min-height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:inherit;font:inherit;font-size:13px;cursor:pointer}
+.dnav button:disabled{opacity:.35;cursor:default}
+.dtot{font-size:14px;color:var(--mut);margin:0 0 8px}
+.drow{background:var(--card);border-radius:12px;padding:10px 12px;margin-bottom:6px}
+.drow summary{display:flex;gap:12px;align-items:center;cursor:pointer;list-style:none}
+.drow summary::-webkit-details-marker{display:none}
+.drow summary b{flex:1}.drow summary span{font-size:14px;white-space:nowrap}
+.drow.zero{opacity:.5}.drow.zero summary{cursor:default}
+.drow ul{margin:8px 0 2px;padding-inline-start:20px;font-size:14px;line-height:1.6}
 .qrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .qrow button,.qrow label{position:relative;display:inline-flex;align-items:center;min-height:32px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:inherit;font:inherit;font-size:13px;cursor:pointer}
 .card{touch-action:pan-y;transition:transform .18s ease,background-color .15s}
@@ -255,7 +269,7 @@ function dueLabel(t,s){
 }
 function setState(m){$("#state").textContent=m}
 function toast(msg,fn,label){$("#tm").textContent=msg;toastFn=fn||null;const b=$("#tact");b.style.display=fn?"":"none";b.textContent=label||"ביטול";$("#toast").classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>$("#toast").classList.remove("on"),fn?8000:4000)}
-const ERR={BAD_LINK:"הקישור לא תקין. העתיקו את הקישור המלא לטופס הלידים",NO_LEAD:"לא מצאתי את הליד במערכת הלידים. בדקו את המזהה (L-1234)",NO_ACCESS:"אין הרשאה לפעולה הזאת",STALE:"מישהו עדכן את המשימה בינתיים. רעננתי – בדקו ונסו שוב",BUSY:"השרת עמוס, נסו שוב בעוד רגע",NO_TITLE:"צריך לכתוב שם למשימה",NOT_FOUND:"המשימה לא נמצאה (אולי נמחקה)",BAD_CODE:"הקוד לא מוכר"};
+const ERR={BAD_LINK:"הקישור לא תקין. העתיקו את הקישור המלא לטופס הלידים",NO_LEAD:"לא מצאתי את הליד במערכת הלידים. בדקו את המזהה (L-1234)",NO_ACCESS:"אין הרשאה לפעולה הזאת",STALE:"מישהו עדכן את המשימה בינתיים. רעננתי – בדקו ונסו שוב",BUSY:"השרת עמוס, נסו שוב בעוד רגע",NO_TITLE:"צריך לכתוב שם למשימה",NOT_FOUND:"המשימה לא נמצאה (אולי נמחקה)",BAD_CODE:"הקוד לא מוכר",NEED_UPDATE:"במשימה הזאת צריך לכתוב עדכון קצר לפני שמסמנים בוצע"};
 async function send(fn,args,ok,undo){
   busy++;sub();
   try{S=await call(fn,code,...args);lastLoad=Date.now();me=S.me;saveCache();busy--;render();if(ok)toast(ok,undo);return true}
@@ -288,6 +302,7 @@ function card(t,s,opts){
   const meta=[dueLabel(t,s),
     st!=="todo"&&!done?`<span class="st ${st}">${STN[st]}</span>`:"",
     t.prio==="high"&&!done?`<span class="flag">דחוף</span>`:"",
+    t.ru&&!done?`<span class="rub">📝 דורש עדכון</span>`:"",
     shared||opts.showWho?`<span class="who">${ppl.map(p=>esc(NAME(p))+(shared?(partOf(t,p).s==="done"?" ✓":partOf(t,p).s==="stuck"?" ⚠":""):"")).join(" · ")}</span>`:"",
     subs.length?`<span>תתי משימות ${subs.filter(c=>c.d).length}/${subs.length}</span>`:"",
     !done&&isStale(t)?`<span class="late">בלי עדכון ${Math.floor((Date.now()-(t.upd||t.created))/864e5)} ימים</span>`:""].join("");
@@ -348,10 +363,55 @@ function renderPerson(s){
   if(isMgr())h+=`<button class="btn sm back" type="button" data-act="home">→ כל הצוות</button>`;
   if(showTips)h+=tipsHtml();
   h+=(isMgr()?`<h2 class="sec">${mine?"המשימות שלי":esc(NAME(s))}<span></span></h2>`:"")+summaryLine(L,s)+crmStrip(s);
+  if(!isMgr()&&mine)h+=updHtml();
+  if(!isMgr()&&S.team.some(p=>p.slug===s)){const {R}=dayStats(0),r=R[s];if(r&&(r.t.length||r.s))h+=`<p class="dtot">✅ היום סיימת ${nT(r.t.length)}${r.s?` ו${nS(r.s)}`:""}. כל הכבוד!</p>`}
   h+=`<div class="tabs" role="tablist"><button class="tab" role="tab" data-v="tasks" aria-selected="${tab==="tasks"}">משימות</button><button class="tab" role="tab" data-v="week" aria-selected="${tab==="week"}">פגישה שבועית</button></div>`;
   if(tab==="week")return h+renderWeek(s);
   h+=`<div class="row between" style="margin-top:12px">${chipsHtml()}<div class="row">${isMgr()?`<button class="btn" type="button" data-act="leads">📞 לידים להתקשרות</button>`:""}<button class="btn pri" type="button" data-act="new">+ משימה ${isMgr()&&!mine?"ל"+esc(NAME(s)):"חדשה"}</button></div></div>`;
   return h+groups(applyFilt(L,s),s);
+}
+// חלון עדכון בסיום משימה שדורשת עדכון
+function askUpdate(t){return new Promise(res=>{
+  const v=document.createElement("div");v.className="veil on";v.id="uveil";
+  v.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="uh"><h2 id="uh" style="margin:0 0 6px">📝 עדכון בסיום</h2><p class="dtot" style="margin:0 0 10px">${esc(t.title)}</p><div class="f"><label for="utx">מה קרה? משפט אחד מספיק</label><textarea id="utx" maxlength="1000" placeholder="למשל: דיברתי איתו, אמר שיבדוק ויחזור אליי"></textarea></div><div class="acts"><span></span><div><button class="btn" type="button" id="ucan">ביטול</button><button class="btn pri" type="button" id="uok">סיום ושליחת עדכון</button></div></div></div>`;
+  document.body.appendChild(v);const tx=v.querySelector("#utx");setTimeout(()=>tx.focus(),60);
+  const close=r=>{v.remove();res(r)};
+  v.querySelector("#ucan").onclick=()=>close(null);v.addEventListener("click",e=>{if(e.target===v)close(null)});
+  v.querySelector("#uok").onclick=()=>{const x=tx.value.trim();if(!x){toast("צריך לכתוב עדכון קצר");tx.focus();return}close(x)};
+})}
+const doneOps=x=>[{op:"part",s:"done",r:x},{op:"log",t:"עדכון בסיום: "+x}];
+// עדכוני סיום שקפצו למי שפתח את המשימה / למנהלים
+const seenKey=()=>"stk_seen_"+me.slug;
+function updItems(){
+  const it=[],lim=Date.now()-14*864e5;
+  S.tasks.forEach(t=>{if(!t.ru||!(isMgr()||t.by===me.slug))return;
+    peopleOf(t).forEach(p=>{const q=t.parts&&t.parts[p];if(p!==me.slug&&q&&q.s==="done"&&q.r&&q.at>lim)it.push({t,p,r:q.r,at:q.at})})});
+  return it.sort((a,b)=>b.at-a.at);
+}
+function updHtml(){
+  const it=updItems();if(!it.length)return"";
+  const seen=+(ls.get(seenKey())||0),nw=it.filter(x=>x.at>seen).length;
+  return `<h2 class="sec">🔔 עדכוני סיום<span>${nw?(nw===1?"עדכון חדש":nw+" חדשים"):""}</span></h2><div class="list">${it.slice(0,8).map(x=>`<button type="button" class="upd${x.at>seen?" new":""}" data-open="${esc(x.t.id)}"><b>${esc(NAME(x.p))}</b> · ${esc(x.t.title)}<span>${esc(x.r)}</span><small>${ago(x.at)}</small></button>`).join("")}</div>${nw?`<button class="btn sm" type="button" data-act="seen">סימנתי שקראתי</button>`:""}`;
+}
+// ביצועים יומיים: כמה כל אחד סיים ביום מסוים (לפי זמן הסימון "בוצע")
+let dayOff=0;
+const nT=n=>n===1?"משימה אחת":n+" משימות",nS=n=>n===1?"תת משימה אחת":n+" תתי משימות";
+function dayStats(off){
+  const d0=new Date();d0.setHours(0,0,0,0);d0.setDate(d0.getDate()+off);const st=+d0,en=st+864e5;
+  const R={};S.team.forEach(p=>R[p.slug]={t:[],s:0});
+  S.tasks.forEach(t=>{const ppl=peopleOf(t);
+    ppl.forEach(p=>{const q=t.parts&&t.parts[p];if(R[p]&&q&&q.s==="done"&&q.at>=st&&q.at<en)R[p].t.push(t)});
+    (t.subs||[]).forEach(c=>{if(c.d&&c.at>=st&&c.at<en){const w=c.u||(ppl.length===1?ppl[0]:"");if(R[w])R[w].s++}})});
+  return {R,d0};
+}
+function dayLabel(off,d0){return off===0?"היום":off===-1?"אתמול":["ראשון","שני","שלישי","רביעי","חמישי","שישי","שבת"][d0.getDay()]+" "+d0.getDate()+"."+(d0.getMonth()+1)}
+function dayHtml(){
+  const {R,d0}=dayStats(dayOff),ppl=[...S.team].sort((a,b)=>(R[b.slug].t.length+R[b.slug].s)-(R[a.slug].t.length+R[a.slug].s));
+  const tot=ppl.reduce((a,p)=>a+R[p.slug].t.length,0),tsub=ppl.reduce((a,p)=>a+R[p.slug].s,0);
+  let h=`<h2 class="sec">ביצועים יומיים<span class="dnav"><button type="button" data-act="dprev" aria-label="יום קודם">→</button>${dayLabel(dayOff,d0)}<button type="button" data-act="dnext" aria-label="יום הבא"${dayOff>=0?" disabled":""}>←</button></span></h2>`;
+  h+=`<p class="dtot">סה״כ בוצעו ${nT(tot)}${tsub?` ו${nS(tsub)}`:""}</p>`;
+  return h+ppl.map(p=>{const r=R[p.slug],z=!r.t.length&&!r.s;
+    return `<details class="drow${z?" zero":""}"${z?' onclick="return false"':""}><summary><b>${esc(p.name)}</b><span>✅ ${nT(r.t.length)}</span>${r.s?`<span>☑️ ${nS(r.s)}</span>`:""}</summary>${r.t.length?`<ul>${r.t.map(t=>`<li>${esc(t.title)}</li>`).join("")}</ul>`:""}</details>`}).join("");
 }
 function renderHome(){
   const td=today(),wkKey=ymd(sunday(new Date()));
@@ -360,11 +420,13 @@ function renderHome(){
   const att=[["באיחור",take(t=>t.due&&t.due<td&&peopleOf(t).some(p=>isLate(t,p)))],["תקועות",take(t=>isStuck(t))],["דחופות שעוד לא התחילו",take(t=>t.prio==="high"&&t.status==="todo")],[`בלי עדכון ${STALE_DAYS}+ ימים`,take(isStale)]];
   const ppl=[...S.team].sort((a,b)=>(a.slug===me.slug?-1:b.slug===me.slug?1:0));
   let h=showTips?tipsHtml():"";
+  h+=updHtml();
   h+=`<div class="row between" style="margin-top:16px"><button class="btn" type="button" data-p="${esc(me.slug)}">המשימות שלי (${listOf(me.slug).filter(t=>isOpen(t,me.slug)).length})</button><div class="row"><button class="btn" type="button" data-act="leads">📞 לידים להתקשרות</button><button class="btn pri" type="button" data-act="new">+ משימה חדשה</button></div></div>`;
   h+=`<h2 class="sec">הצוות<span>פתוחות · באיחור · תקועות · דיווח השבוע</span></h2><div class="people">`+ppl.map(p=>{
     const L=listOf(p.slug),o=L.filter(t=>isOpen(t,p.slug)),late=o.filter(t=>isLate(t,p.slug)).length,stuck=o.filter(t=>isStuck(t,p.slug)).length;
     return `<button class="prow" type="button" data-p="${esc(p.slug)}"><b>${esc(p.name)}${p.slug===me.slug?' <span class="me">(אני)</span>':""}</b>
       <span class="n"><strong>${o.length}</strong>פתוחות</span><span class="n${late?" hot":""}"><strong>${late}</strong>באיחור</span><span class="n${stuck?" hot":""}"><strong>${stuck}</strong>תקועות</span><span class="n"><strong>${hasReport(p.slug,wkKey)?"✓":"–"}</strong>דיווח</span></button>`}).join("")+`</div>`;
+  h+=dayHtml();
   if(S.crm&&S.crm.unownedHot)h+=`<div class="crmstrip"><span>📇 לידים חמים בלי אחראי במערכת הלידים: <b>${S.crm.unownedHot}</b> 🔥</span><button class="btn sm" type="button" data-act="crmopen">פתח את טופס הלידים</button></div>`;
   const n=att.reduce((a,x)=>a+x[1].length,0);
   h+=`<h2 class="sec">דורש תשומת לב<span>${n}</span></h2>`;
@@ -416,7 +478,7 @@ function drawSheet(){
   const my=partOf(t,me.slug),subs=t.subs||[];
   const canTick=c=>isMgr()||ed||!c.u||c.u===me.slug, canDel=c=>isMgr()||ed||c.by===me.slug;
   let h=`<div class="sh-head"><h3 id="shT">${esc(t.title)}</h3><button class="icon" id="shClose" type="button" data-a="close" aria-label="סגירה">×</button></div>
-  <div class="meta" style="font-size:15px">${dueLabel(t,iam?me.slug:null)||"<span>בלי תאריך יעד</span>"}${t.prio==="high"?`<span class="flag">דחוף</span>`:""}<span>${shared?"משותפת: ":"של: "}${ppl.map(p=>esc(NAME(p))).join(", ")}</span>${t.by&&t.by.length>1&&S.names[t.by]?`<span>נוצרה ע"י ${esc(NAME(t.by))}</span>`:""}</div>`;
+  <div class="meta" style="font-size:15px">${dueLabel(t,iam?me.slug:null)||"<span>בלי תאריך יעד</span>"}${t.prio==="high"?`<span class="flag">דחוף</span>`:""}${t.ru?`<span class="rub">📝 דורש עדכון בסיום</span>`:""}<span>${shared?"משותפת: ":"של: "}${ppl.map(p=>esc(NAME(p))).join(", ")}</span>${t.by&&t.by.length>1&&S.names[t.by]?`<span>נוצרה ע"י ${esc(NAME(t.by))}</span>`:""}</div>`;
   if(t.lead){const L=t.lead,wa=p=>"https://wa.me/972"+p.replace(/^0/,"");
     h+=`<div class="blk"><span class="lbl">ליד ממערכת הלידים · ${esc(L.id)}</span><div class="leadbox">
       <div><b>${esc(L.name)}</b>${L.city?" · "+esc(L.city):""}${L.contact?`<br><small>איש קשר: ${esc(L.contact)}</small>`:""}</div>
@@ -442,7 +504,7 @@ function patch(ops,ok){const t=task();if(!t)return;return send("api_patch",[t.id
 function openForm(t,forWho){
   mode="edit";openId=t?t.id:null;
   const ppl=t?peopleOf(t):[forWho||(isMgr()?(sel||me.slug):me.slug)];
-  form={nid:t?null:newId(),leadId:t&&t.lead?t.lead.id:"",id:t?t.id:null,rev:t?t.rev:null,title:t?t.title:"",people:[...ppl],emp:t?t.emp:ppl[0],due:t?t.due:"",prio:t?t.prio:"normal",notes:t?t.notes:"",subs:t?(t.subs||[]).map(c=>({...c})):[],parts:t?t.parts:null};
+  form={nid:t?null:newId(),leadId:t&&t.lead?t.lead.id:"",id:t?t.id:null,rev:t?t.rev:null,title:t?t.title:"",people:[...ppl],emp:t?t.emp:ppl[0],due:t?t.due:"",prio:t?t.prio:"normal",ru:t?!!t.ru:false,notes:t?t.notes:"",subs:t?(t.subs||[]).map(c=>({...c})):[],parts:t?t.parts:null};
   $("#veil").classList.add("on");drawForm();setTimeout(()=>$("#ft")&&$("#ft").focus(),60);
 }
 function drawForm(){
@@ -454,6 +516,7 @@ function drawForm(){
   <div class="row2"><div class="f"><label for="fd">תאריך יעד</label><input id="fd" type="date" value="${esc(f.due)}"><div class="quick">${q.map(([l,v])=>`<button type="button" data-a="qd" data-v="${v}">${l}</button>`).join("")}</div></div>
   <div class="f"><span class="lbl">עדיפות</span><div class="seg" role="group" aria-label="עדיפות">${PR.map(([k,l])=>`<button type="button" data-a="fp" data-k="${k}" aria-pressed="${f.prio===k}">${l}</button>`).join("")}</div></div></div>
   ${isMgr()?`<div class="f"><label for="fl">מזהה ליד ממערכת הלידים (לא חובה)</label><input id="fl" maxlength="12" placeholder="L-1234" value="${esc(f.leadId||"")}" autocapitalize="characters"></div>`:""}
+  <div class="f"><label class="chkrow"><input type="checkbox" id="fru"${f.ru?" checked":""}><span><b>📝 דורש עדכון בסיום</b><br><small>מי שמסיים יתבקש לכתוב משפט קצר מה קרה, והעדכון יקפוץ למי שפתח את המשימה</small></span></label></div>
   <div class="f"><label for="fn">מה צריך לעשות (פירוט)</label><textarea id="fn" maxlength="3000">${esc(f.notes)}</textarea></div>
   <div class="f"><span class="lbl">תתי משימות</span><div class="subs">${f.subs.map((c,i)=>`<div class="sb"><span class="tx">${esc(c.t)}</span>${c.u&&f.people.length>1?`<small>${esc(NAME(c.u))}</small>`:""}${c.due?`<small>${fmt(c.due)}</small>`:""}<button class="x" type="button" data-a="frm" data-i="${i}" aria-label="הסרה">×</button></div>`).join("")}</div>
     <div class="addsub"><input class="inp" id="fsub" maxlength="200" placeholder="תת משימה" aria-label="תת משימה"><button class="btn sm" type="button" data-a="fsub">הוספה</button>
@@ -501,7 +564,7 @@ $("#sheet").addEventListener("click",async e=>{
     if(a==="fsave"){
       if(form.saving)return; // מונע שמירה כפולה כשלוחצים כמה פעמים
       if(!form.title.trim()){toast("צריך לכתוב מה המשימה");$("#ft").focus();return}
-      const nt={id:form.id||form.nid,title:form.title.trim(),people:form.people,emp:form.people.includes(form.emp)?form.emp:form.people[0],due:form.due,prio:form.prio,notes:form.notes.trim(),subs:form.subs};
+      const nt={ru:!!form.ru,id:form.id||form.nid,title:form.title.trim(),people:form.people,emp:form.people.includes(form.emp)?form.emp:form.people[0],due:form.due,prio:form.prio,notes:form.notes.trim(),subs:form.subs};
       if(form.id)nt.rev=form.rev;
       if(isMgr())nt.leadId=form.leadId||"";
       const isNew=!form.id;
@@ -519,6 +582,7 @@ $("#sheet").addEventListener("click",async e=>{
   if(a==="crmsave"){const k=keyFrom($("#crml").value);if(!k){toast("זה לא נראה כמו הקישור האישי לטופס הלידים (צריך להופיע בו k=)");return}
     crmEdit=false;await send("api_setCrmKey",[k],"נשמר. מעכשיו הכפתור פותח את הליד ישר בטופס");return}
   if(!t)return;
+  if(a==="st"&&b.dataset.k==="done"&&t.ru&&partOf(t,me.slug).s!=="done"){const x=await askUpdate(t);if(!x)return;await patch(doneOps(x),"סומן כבוצע והעדכון נשלח");return}
   if(a==="st"){const k=b.dataset.k;if(partOf(t,me.slug).s===k)return;const prev=partOf(t,me.slug).s;
     await patch([{op:"part",s:k}],k==="done"?"סומן כבוצע":"הסטטוס עודכן");return}
   if(a==="myr"){await patch([{op:"part",r:$("#myr").value.trim()}],"הדיווח נשמר");return}
@@ -531,6 +595,7 @@ $("#sheet").addEventListener("click",async e=>{
     const id=t.id;closeSheet();await send("api_deleteTask",[id],"המשימה נמחקה",()=>send("api_restoreTask",[id],"המשימה הוחזרה"));return}
 });
 $("#sheet").addEventListener("change",async e=>{
+  if(e.target.id==="fru"){form.ru=e.target.checked;return}
   const el=e.target,t=task();
   if(mode==="leads"&&el.dataset.a==="lpick"){if(el.checked)lf.sel[el.dataset.id]=1;else delete lf.sel[el.dataset.id];drawLeads();return}if(!t||mode!=="view")return;
   if(el.dataset.a==="sub"){await patch([{op:"sub_set",id:el.dataset.id,d:el.checked}]);return}
@@ -567,13 +632,20 @@ $("#main").addEventListener("click",async e=>{
     if(a==="wsave"){const f={};["did","stuck","next","mgr"].forEach(k=>{const el=$("#w_"+k);if(el)f[k]=el.value.trim()});
       const ok=await send("api_saveWeek",[sel,ymd(wk),f],"הדיווח נשמר");if(ok)ls.set("stk_w_"+sel+"_"+ymd(wk),"");return}
     if(a==="qpick"){const i=b.querySelector("input");if(i&&i.showPicker&&e.target!==i){try{i.showPicker()}catch(x){}}return}
+    if(a==="seen"){ls.set(seenKey(),String(Date.now()));render();return}
+    if(a==="dprev"){dayOff--;render();return}
+    if(a==="dnext"){if(dayOff<0)dayOff++;render();return}
     if(a==="qdue"){const c=b.closest(".card");quickDue(c.dataset.id,b.dataset.v);return}
     if(a==="toggle"){const c=b.closest(".card"),t=S.tasks.find(x=>x.id===c.dataset.id),s=c.dataset.s;if(!t)return;
       const prev=partOf(t,s).s,d=prev!=="done",ns=d?"done":(prev==="done"?"todo":prev);
+      if(d&&t.ru&&s===me.slug){const x=await askUpdate(t);if(!x)return;
+        t.parts={...t.parts,[s]:{...partOf(t,s),s:"done",r:x}};if(peopleOf(t).length===1)t.status="done";render();
+        await send("api_patch",[t.id,doneOps(x)],"סומן כבוצע והעדכון נשלח");return}
       t.parts={...t.parts,[s]:{...partOf(t,s),s:ns}};if(peopleOf(t).length===1)t.status=ns;render();
       const op={op:"part",s:ns};if(s!==me.slug)op.u=s;
       const id=t.id;await send("api_patch",[id,[op]],d?"סומן כבוצע":"הוחזר לפתוחות",()=>send("api_patch",[id,[{...op,s:prev}]],"בוטל"));return}
   }
+  const uo=e.target.closest("[data-open]");if(uo){openTask(uo.dataset.open);return}
   const c=e.target.closest(".card");if(c)openTask(c.dataset.id);
 });
 // החלקה על משימה: ימינה = בוצע, שמאלה = שינוי תאריך
