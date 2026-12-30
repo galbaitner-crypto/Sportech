@@ -155,6 +155,7 @@ textarea{min-height:76px;resize:vertical}
 .chkrow{display:flex;gap:10px;align-items:flex-start;font-size:15px;cursor:pointer}.chkrow input{width:22px;height:22px;margin-top:1px;flex:none}
 .dnav{display:flex;gap:6px;align-items:center;font-size:14px;font-weight:600}
 .dnav button{min-height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:inherit;font:inherit;font-size:13px;cursor:pointer}
+.dnav button[aria-pressed=true]{background:var(--ink);color:var(--inv);border-color:var(--ink)}
 .dnav button:disabled{opacity:.35;cursor:default}
 .dtot{font-size:14px;color:var(--mut);margin:0 0 8px}
 .drow{background:var(--card);border-radius:12px;padding:10px 12px;margin-bottom:6px}
@@ -364,10 +365,11 @@ function renderPerson(s){
   if(showTips)h+=tipsHtml();
   h+=(isMgr()?`<h2 class="sec">${mine?"המשימות שלי":esc(NAME(s))}<span></span></h2>`:"")+summaryLine(L,s)+crmStrip(s);
   if(!isMgr()&&mine)h+=updHtml();
-  if(!isMgr()&&S.team.some(p=>p.slug===s)){const {R}=dayStats(0),r=R[s];if(r&&(r.t.length||r.s))h+=`<p class="dtot">✅ היום סיימת ${nT(r.t.length)}${r.s?` ו${nS(r.s)}`:""}. כל הכבוד!</p>`}
-  h+=`<div class="tabs" role="tablist"><button class="tab" role="tab" data-v="tasks" aria-selected="${tab==="tasks"}">משימות</button><button class="tab" role="tab" data-v="week" aria-selected="${tab==="week"}">פגישה שבועית</button></div>`;
+  if(!isMgr()&&mine){const td0=new Date();td0.setHours(0,0,0,0);const Rd=boardStats(+td0,+td0+864e5),r=Rd[s];if(r&&(r.t.length||r.s))h+=`<p class="dtot">✅ היום סיימת ${nT(r.t.length)}${r.s?` ו${nS(r.s)}`:""}. כל הכבוד!</p>`}
+  h+=`<div class="tabs" role="tablist"><button class="tab" role="tab" data-v="tasks" aria-selected="${tab==="tasks"}">משימות</button><button class="tab" role="tab" data-v="week" aria-selected="${tab==="week"}">פגישה שבועית</button>${!isMgr()&&mine?`<button class="tab" role="tab" data-v="board" aria-selected="${tab==="board"}">📊 הצוות</button>`:""}</div>`;
   if(tab==="week")return h+renderWeek(s);
-  h+=`<div class="row between" style="margin-top:12px">${chipsHtml()}<div class="row">${isMgr()?`<button class="btn" type="button" data-act="leads">📞 לידים להתקשרות</button>`:""}<button class="btn pri" type="button" data-act="new">+ משימה ${isMgr()&&!mine?"ל"+esc(NAME(s)):"חדשה"}</button></div></div>`;
+  if(tab==="board")return h+dayHtml();
+  h+=`<div class="row between" style="margin-top:12px">${chipsHtml()}<div class="row"><button class="btn pri" type="button" data-act="new">+ משימה ${isMgr()&&!mine?"ל"+esc(NAME(s)):"חדשה"}</button></div></div>`;
   return h+groups(applyFilt(L,s),s);
 }
 // חלון עדכון בסיום משימה שדורשת עדכון
@@ -394,24 +396,31 @@ function updHtml(){
   return `<h2 class="sec">🔔 עדכוני סיום<span>${nw?(nw===1?"עדכון חדש":nw+" חדשים"):""}</span></h2><div class="list">${it.slice(0,8).map(x=>`<button type="button" class="upd${x.at>seen?" new":""}" data-open="${esc(x.t.id)}"><b>${esc(NAME(x.p))}</b> · ${esc(x.t.title)}<span>${esc(x.r)}</span><small>${ago(x.at)}</small></button>`).join("")}</div>${nw?`<button class="btn sm" type="button" data-act="seen">סימנתי שקראתי</button>`:""}`;
 }
 // ביצועים יומיים: כמה כל אחד סיים ביום מסוים (לפי זמן הסימון "בוצע")
-let dayOff=0;
+let dayOff=0,dmode="day";
 const nT=n=>n===1?"משימה אחת":n+" משימות",nS=n=>n===1?"תת משימה אחת":n+" תתי משימות";
-function dayStats(off){
-  const d0=new Date();d0.setHours(0,0,0,0);d0.setDate(d0.getDate()+off);const st=+d0,en=st+864e5;
-  const R={};S.team.forEach(p=>R[p.slug]={t:[],s:0});
-  S.tasks.forEach(t=>{const ppl=peopleOf(t);
-    ppl.forEach(p=>{const q=t.parts&&t.parts[p];if(R[p]&&q&&q.s==="done"&&q.at>=st&&q.at<en)R[p].t.push(t)});
+const teamAll=()=>S.all||S.team;
+function rangeOf(){
+  if(dmode==="week"){const st=+sunday(new Date());return {st,en:Date.now()+6e4,label:"מיום ראשון עד היום"}}
+  const d0=new Date();d0.setHours(0,0,0,0);d0.setDate(d0.getDate()+dayOff);return {st:+d0,en:+d0+864e5,label:dayLabel(dayOff,d0)};
+}
+// מי סיים מה בטווח זמן – מתוך הלוח המשותף שכל הצוות רואה
+function boardStats(st,en){
+  const R={};teamAll().forEach(p=>R[p.slug]={t:[],s:0});
+  if(S.board)S.board.forEach(x=>{if(x.at>=st&&x.at<en&&R[x.p]){if(x.sub)R[x.p].s++;else R[x.p].t.push(x.t)}});
+  else S.tasks.forEach(t=>{const ppl=peopleOf(t);
+    ppl.forEach(p=>{const q=t.parts&&t.parts[p];if(R[p]&&q&&q.s==="done"&&q.at>=st&&q.at<en)R[p].t.push(t.title)});
     (t.subs||[]).forEach(c=>{if(c.d&&c.at>=st&&c.at<en){const w=c.u||(ppl.length===1?ppl[0]:"");if(R[w])R[w].s++}})});
-  return {R,d0};
+  return R;
 }
 function dayLabel(off,d0){return off===0?"היום":off===-1?"אתמול":["ראשון","שני","שלישי","רביעי","חמישי","שישי","שבת"][d0.getDay()]+" "+d0.getDate()+"."+(d0.getMonth()+1)}
 function dayHtml(){
-  const {R,d0}=dayStats(dayOff),ppl=[...S.team].sort((a,b)=>(R[b.slug].t.length+R[b.slug].s)-(R[a.slug].t.length+R[a.slug].s));
+  const rg=rangeOf(),R=boardStats(rg.st,rg.en),ppl=[...teamAll()].sort((a,b)=>(R[b.slug].t.length+R[b.slug].s)-(R[a.slug].t.length+R[a.slug].s));
   const tot=ppl.reduce((a,p)=>a+R[p.slug].t.length,0),tsub=ppl.reduce((a,p)=>a+R[p.slug].s,0);
-  let h=`<h2 class="sec">ביצועים יומיים<span class="dnav"><button type="button" data-act="dprev" aria-label="יום קודם">→</button>${dayLabel(dayOff,d0)}<button type="button" data-act="dnext" aria-label="יום הבא"${dayOff>=0?" disabled":""}>←</button></span></h2>`;
+  let h=`<h2 class="sec">📊 ביצועי הצוות<span class="dnav"><button type="button" data-act="dmode" data-v="day" aria-pressed="${dmode==="day"}">יומי</button><button type="button" data-act="dmode" data-v="week" aria-pressed="${dmode==="week"}">בוצע השבוע</button></span></h2>`;
+  h+=dmode==="day"?`<div class="dnav" style="margin:0 0 8px"><button type="button" data-act="dprev" aria-label="יום קודם">→</button>${rg.label}<button type="button" data-act="dnext" aria-label="יום הבא"${dayOff>=0?" disabled":""}>←</button></div>`:`<p class="dtot" style="margin:0 0 4px">${rg.label}</p>`;
   h+=`<p class="dtot">סה״כ בוצעו ${nT(tot)}${tsub?` ו${nS(tsub)}`:""}</p>`;
   return h+ppl.map(p=>{const r=R[p.slug],z=!r.t.length&&!r.s;
-    return `<details class="drow${z?" zero":""}"${z?' onclick="return false"':""}><summary><b>${esc(p.name)}</b><span>✅ ${nT(r.t.length)}</span>${r.s?`<span>☑️ ${nS(r.s)}</span>`:""}</summary>${r.t.length?`<ul>${r.t.map(t=>`<li>${esc(t.title)}</li>`).join("")}</ul>`:""}</details>`}).join("");
+    return `<details class="drow${z?" zero":""}"${z?' onclick="return false"':""}><summary><b>${esc(p.name)}</b><span>✅ ${nT(r.t.length)}</span>${r.s?`<span>☑️ ${nS(r.s)}</span>`:""}</summary>${r.t.length?`<ul>${r.t.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}</details>`}).join("");
 }
 function renderHome(){
   const td=today(),wkKey=ymd(sunday(new Date()));
@@ -421,7 +430,7 @@ function renderHome(){
   const ppl=[...S.team].sort((a,b)=>(a.slug===me.slug?-1:b.slug===me.slug?1:0));
   let h=showTips?tipsHtml():"";
   h+=updHtml();
-  h+=`<div class="row between" style="margin-top:16px"><button class="btn" type="button" data-p="${esc(me.slug)}">המשימות שלי (${listOf(me.slug).filter(t=>isOpen(t,me.slug)).length})</button><div class="row"><button class="btn" type="button" data-act="leads">📞 לידים להתקשרות</button><button class="btn pri" type="button" data-act="new">+ משימה חדשה</button></div></div>`;
+  h+=`<div class="row between" style="margin-top:16px"><button class="btn" type="button" data-p="${esc(me.slug)}">המשימות שלי (${listOf(me.slug).filter(t=>isOpen(t,me.slug)).length})</button><div class="row"><button class="btn pri" type="button" data-act="new">+ משימה חדשה</button></div></div>`;
   h+=`<h2 class="sec">הצוות<span>פתוחות · באיחור · תקועות · דיווח השבוע</span></h2><div class="people">`+ppl.map(p=>{
     const L=listOf(p.slug),o=L.filter(t=>isOpen(t,p.slug)),late=o.filter(t=>isLate(t,p.slug)).length,stuck=o.filter(t=>isStuck(t,p.slug)).length;
     return `<button class="prow" type="button" data-p="${esc(p.slug)}"><b>${esc(p.name)}${p.slug===me.slug?' <span class="me">(אני)</span>':""}</b>
@@ -633,6 +642,7 @@ $("#main").addEventListener("click",async e=>{
       const ok=await send("api_saveWeek",[sel,ymd(wk),f],"הדיווח נשמר");if(ok)ls.set("stk_w_"+sel+"_"+ymd(wk),"");return}
     if(a==="qpick"){const i=b.querySelector("input");if(i&&i.showPicker&&e.target!==i){try{i.showPicker()}catch(x){}}return}
     if(a==="seen"){ls.set(seenKey(),String(Date.now()));render();return}
+    if(a==="dmode"){dmode=b.dataset.v;render();return}
     if(a==="dprev"){dayOff--;render();return}
     if(a==="dnext"){if(dayOff<0)dayOff++;render();return}
     if(a==="qdue"){const c=b.closest(".card");quickDue(c.dataset.id,b.dataset.v);return}
